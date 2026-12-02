@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - gestao-techcell-pdv-preview
+      - techcell-r60-diagnostico-base-r57
     paths:
       - 'caixa-da-loja-v2-3/**'
       - '.github/workflows/caixa-v2-3.yml'
