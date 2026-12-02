@@ -1379,7 +1379,9 @@ public class GestaoDbHelper extends SQLiteOpenHelper {
             ContentValues v = jsonParaValues(row, true);
             v.put("sync_status", "MASTER_SYNCED");
 
-            long existente = idPorUuid(db, tabela, uuid);
+            long existente = "produtos".equals(tabela)
+                    ? localizarProdutoSincronizacao(db, row, uuid)
+                    : idPorUuid(db, tabela, uuid);
             if (existente > 0) {
                 db.update(tabela, v, "id=?", new String[]{String.valueOf(existente)});
             } else {
@@ -1387,7 +1389,101 @@ public class GestaoDbHelper extends SQLiteOpenHelper {
             }
             total++;
         }
+        if ("produtos".equals(tabela)) consolidarProdutosDuplicadosSincronizacao(db);
         return total;
+    }
+
+    private long localizarProdutoSincronizacao(SQLiteDatabase db, JSONObject row, String uuid) {
+        long porUuid = idPorUuid(db, "produtos", uuid);
+        if (porUuid > 0) return porUuid;
+
+        String codigo = row.optString("codigo", "").trim();
+        if (!codigo.isEmpty()) {
+            Cursor c = db.rawQuery(
+                    "SELECT id FROM produtos WHERE TRIM(COALESCE(codigo,''))=? " +
+                            "ORDER BY CASE WHEN sync_status='MASTER_SYNCED' THEN 0 ELSE 1 END," +
+                            "sync_updated_at DESC,id DESC LIMIT 1",
+                    new String[]{codigo});
+            try { if (c.moveToFirst()) return c.getLong(0); }
+            finally { c.close(); }
+        }
+
+        String barras = row.optString("codigo_barras", "").trim();
+        if (!barras.isEmpty()) {
+            Cursor c = db.rawQuery(
+                    "SELECT id FROM produtos WHERE TRIM(COALESCE(codigo_barras,''))=? " +
+                            "ORDER BY CASE WHEN sync_status='MASTER_SYNCED' THEN 0 ELSE 1 END," +
+                            "sync_updated_at DESC,id DESC LIMIT 1",
+                    new String[]{barras});
+            try { if (c.moveToFirst()) return c.getLong(0); }
+            finally { c.close(); }
+        }
+        return 0;
+    }
+
+    public int consolidarProdutosDuplicadosSincronizacao() {
+        SQLiteDatabase db = getWritableDatabase();
+        return consolidarProdutosDuplicadosSincronizacao(db);
+    }
+
+    private int consolidarProdutosDuplicadosSincronizacao(SQLiteDatabase db) {
+        SyncContext ctx = lerSyncContext(db);
+        if ("MASTER".equalsIgnoreCase(ctx.papelDispositivo)) return 0;
+
+        boolean propria = !db.inTransaction();
+        if (propria) db.beginTransaction();
+        int removidos = 0;
+        try {
+            ArrayList<String> codigos = new ArrayList<>();
+            Cursor cg = db.rawQuery(
+                    "SELECT TRIM(codigo) FROM produtos " +
+                            "WHERE TRIM(COALESCE(codigo,''))<>'' " +
+                            "GROUP BY TRIM(codigo) HAVING COUNT(*)>1", null);
+            try { while (cg.moveToNext()) codigos.add(cg.getString(0)); }
+            finally { cg.close(); }
+            for (String chave : codigos) {
+                removidos += consolidarGrupoProduto(db, "codigo", chave);
+            }
+
+            ArrayList<String> barras = new ArrayList<>();
+            Cursor bg = db.rawQuery(
+                    "SELECT TRIM(codigo_barras) FROM produtos " +
+                            "WHERE TRIM(COALESCE(codigo_barras,''))<>'' " +
+                            "GROUP BY TRIM(codigo_barras) HAVING COUNT(*)>1", null);
+            try { while (bg.moveToNext()) barras.add(bg.getString(0)); }
+            finally { bg.close(); }
+            for (String chave : barras) {
+                removidos += consolidarGrupoProduto(db, "codigo_barras", chave);
+            }
+
+            if (propria) db.setTransactionSuccessful();
+            return removidos;
+        } finally {
+            if (propria) db.endTransaction();
+        }
+    }
+
+    private int consolidarGrupoProduto(SQLiteDatabase db, String coluna, String chave) {
+        if (!"codigo".equals(coluna) && !"codigo_barras".equals(coluna)) return 0;
+        Cursor c = db.rawQuery(
+                "SELECT id FROM produtos WHERE TRIM(COALESCE(" + coluna + ",''))=? " +
+                        "ORDER BY CASE WHEN sync_status='MASTER_SYNCED' THEN 0 ELSE 1 END," +
+                        "sync_updated_at DESC,id DESC",
+                new String[]{chave});
+        ArrayList<Long> ids = new ArrayList<>();
+        try { while (c.moveToNext()) ids.add(c.getLong(0)); }
+        finally { c.close(); }
+        if (ids.size() <= 1) return 0;
+
+        long principal = ids.get(0);
+        int removidos = 0;
+        for (int i = 1; i < ids.size(); i++) {
+            long duplicado = ids.get(i);
+            db.execSQL("UPDATE venda_itens SET produto_id=? WHERE produto_id=?",
+                    new Object[]{principal, duplicado});
+            removidos += db.delete("produtos", "id=?", new String[]{String.valueOf(duplicado)});
+        }
+        return removidos;
     }
 
     private long idPorUuid(SQLiteDatabase db, String tabela, String uuid) {
@@ -1565,7 +1661,7 @@ public class GestaoDbHelper extends SQLiteOpenHelper {
                     v.put("filial_uuid", ctx.filialUuid);
                     v.put("sync_status", "MASTER_SYNCED");
 
-                    long existente = idPorUuid(db, "produtos", uuid);
+                    long existente = localizarProdutoSincronizacao(db, row, uuid);
                     if (existente > 0) {
                         db.update("produtos", v, "id=?", new String[]{String.valueOf(existente)});
                     } else {
@@ -1574,6 +1670,8 @@ public class GestaoDbHelper extends SQLiteOpenHelper {
                     st.upserts++;
                 }
             }
+
+            consolidarProdutosDuplicadosSincronizacao(db);
 
             long agora = System.currentTimeMillis();
             ContentValues sc = new ContentValues();
