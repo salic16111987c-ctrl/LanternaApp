@@ -2,6 +2,10 @@ package com.techcell.caixadaloja;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Intent;
+import android.net.Uri;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.text.InputType;
@@ -24,6 +28,7 @@ import java.util.List;
 import java.util.Locale;
 
 public class TechCellCloudActivity extends Activity {
+    private static final int EXPORTAR_DIAGNOSTICO = 601;
     private boolean ocupado;
     private int dp(int v){ return TechCellUi.dp(this,v); }
 
@@ -82,6 +87,18 @@ public class TechCellCloudActivity extends Activity {
                 (estado.ultimoErro==null||estado.ultimoErro.trim().isEmpty()?"":"\nÚltimo erro: "+estado.ultimoErro),
                 12,false);
         sv.setTextColor(TechCellUi.NAVY);sv.setPadding(0,dp(7),0,0);status.addView(sv);root.addView(status);
+
+        LinearLayout diag = TechCellUi.card(this);
+        diag.setLayoutParams(TechCellUi.fullCardParams(this, 9));
+        diag.addView(txt("Diagnóstico de sincronização", 16, true));
+        TextView descricaoDiag = txt("Exporte um relatório TXT com tentativas, falhas, duração e pendências. Nenhum relatório é enviado automaticamente.", 12, false);
+        descricaoDiag.setTextColor(TechCellUi.MUTED);
+        diag.addView(descricaoDiag);
+        Button exportar = action("Baixar relatório de diagnóstico (.txt)");
+        TechCellUi.stylePrimary(this, exportar, TechCellUi.BLUE);
+        exportar.setOnClickListener(v -> exportarDiagnostico());
+        diag.addView(exportar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50)));
+        root.addView(diag);
 
         if(!masterFisico){
             LinearLayout alerta=TechCellUi.card(this);alerta.setBackground(TechCellUi.solid(this,Color.parseColor("#EEF4FF"),14));
@@ -394,6 +411,28 @@ public class TechCellCloudActivity extends Activity {
                         .setMessage(detalhe).setPositiveButton("OK",(d,w)->render()).setCancelable(false).show();
             });
         },"TechCell-Cloud-Manual").start();
+    }
+
+    private void exportarDiagnostico() {
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("text/plain");
+        intent.putExtra(Intent.EXTRA_TITLE, "techcell_r60_diagnostico.txt");
+        startActivityForResult(intent, EXPORTAR_DIAGNOSTICO);
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != EXPORTAR_DIAGNOSTICO || resultCode != RESULT_OK || data == null) return;
+        Uri uri = data.getData();
+        if (uri == null) return;
+        try (OutputStream out = getContentResolver().openOutputStream(uri)) {
+            if (out == null) throw new IllegalStateException("Não foi possível abrir o arquivo.");
+            out.write(TechCellSyncDiagnostics.relatorio(this).getBytes(StandardCharsets.UTF_8));
+            Toast.makeText(this, "Relatório salvo. Envie o arquivo para análise.", Toast.LENGTH_LONG).show();
+        } catch (Exception e) {
+            mostrarErro("Exportar diagnóstico", "Não foi possível salvar o relatório: " + e.getClass().getSimpleName());
+        }
     }
 
     private void habilitar(Button b,boolean permitido){boolean ok=permitido&&!ocupado;b.setEnabled(ok);b.setAlpha(ok?1f:0.55f);}
