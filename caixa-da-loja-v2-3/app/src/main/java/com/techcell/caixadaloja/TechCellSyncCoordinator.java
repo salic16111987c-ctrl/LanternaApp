@@ -83,6 +83,20 @@ public final class TechCellSyncCoordinator {
             }
 
             TechCellSaleSync.Resultado envio = null;
+
+            // Com token válido, primeiro atualiza o catálogo pelo Master e consolida
+            // cópias antigas pelo código/código de barras. Isso evita que uma venda
+            // pendente seja enviada com UUID de produto que já não existe no Master.
+            if (temToken) {
+                TechCellProductSync.Resultado produtos = TechCellProductSync.puxarAlteracoes(app);
+                out.produtosAlterados = produtos.total();
+                if (produtos.erro != null && !produtos.erro.trim().isEmpty()) {
+                    out.erro = produtos.erro.trim();
+                    return falhar(out);
+                }
+                out.produtosAlterados += db.consolidarProdutosDuplicadosSincronizacao();
+            }
+
             if (db.countVendasPendentesMaster() > 0) {
                 envio = TechCellSaleSync.enviarPendentes(app, codigo);
                 out.vendasEnviadas = envio.enviadas;
@@ -103,11 +117,16 @@ public final class TechCellSyncCoordinator {
                 return falhar(out);
             }
 
-            TechCellProductSync.Resultado produtos = TechCellProductSync.puxarAlteracoes(app);
-            out.produtosAlterados = produtos.total();
-            if (produtos.erro != null && !produtos.erro.trim().isEmpty()) {
-                out.erro = produtos.erro.trim();
-                return falhar(out);
+            // Caso o token tenha sido obtido no envio acima (primeiro ciclo após
+            // autorização), atualiza o catálogo agora antes de receber deltas de venda.
+            if (!temToken) {
+                TechCellProductSync.Resultado produtos = TechCellProductSync.puxarAlteracoes(app);
+                out.produtosAlterados = produtos.total();
+                if (produtos.erro != null && !produtos.erro.trim().isEmpty()) {
+                    out.erro = produtos.erro.trim();
+                    return falhar(out);
+                }
+                out.produtosAlterados += db.consolidarProdutosDuplicadosSincronizacao();
             }
 
             TechCellSalePullSync.Resultado vendas = TechCellSalePullSync.puxarAlteracoes(app);
