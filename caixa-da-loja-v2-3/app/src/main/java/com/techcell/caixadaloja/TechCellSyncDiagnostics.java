@@ -20,6 +20,7 @@ public final class TechCellSyncDiagnostics {
             long total = p.getLong("total", 0) + 1;
             long falhas = p.getLong("falhas", 0) + (sucesso ? 0 : 1);
             long seq = p.getLong("seq", 0) + 1;
+            boolean detalhar = !sucesso || enviados > 0 || recebidos > 0 || seq % 30 == 0;
             String mensagem = erro == null ? "" : erro.replace('\n', ' ').replace('\r', ' ');
             // Evita colocar informações potencialmente pessoais das exceções no relatório.
             if (!mensagem.isEmpty()) mensagem = "Erro registrado; consulte o status da nuvem no aparelho";
@@ -27,9 +28,14 @@ public final class TechCellSyncDiagnostics {
                     + " | " + (sucesso ? "OK" : "FALHA")
                     + " | " + duracaoMs + " ms | enviados=" + enviados
                     + " | recebidos=" + recebidos + (mensagem.isEmpty() ? "" : " | " + mensagem);
-            p.edit().putLong("total", total).putLong("falhas", falhas).putLong("seq", seq)
-                    .putLong("ultimo_evento", System.currentTimeMillis())
-                    .putString("evento_" + (seq % MAX_EVENTS), evento).apply();
+            SharedPreferences.Editor editor = p.edit().putLong("total", total)
+                    .putLong("falhas", falhas).putLong("seq", seq)
+                    .putLong("ultimo_evento", System.currentTimeMillis());
+            if (detalhar) {
+                long registro = p.getLong("registro", 0) + 1;
+                editor.putLong("registro", registro).putString("evento_" + (registro % MAX_EVENTS), evento);
+            }
+            editor.apply();
         }
     }
 
@@ -54,7 +60,7 @@ public final class TechCellSyncDiagnostics {
                 s.append("Status local: indisponivel\n");
             } finally { db.close(); }
             s.append("\nEVENTOS MAIS RECENTES\n");
-            long seq = p.getLong("seq", 0);
+            long seq = p.getLong("registro", 0);
             for (long i = seq; i > Math.max(0, seq - MAX_EVENTS); i--) {
                 String evento = p.getString("evento_" + (i % MAX_EVENTS), "");
                 if (!evento.isEmpty()) s.append(evento).append("\n");
