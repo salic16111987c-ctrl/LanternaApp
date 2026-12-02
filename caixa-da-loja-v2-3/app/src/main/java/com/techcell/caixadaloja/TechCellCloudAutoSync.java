@@ -37,7 +37,7 @@ public final class TechCellCloudAutoSync {
 
                         // Permissões alteradas pelo Master passam a valer sem exigir novo login.
                         long agora = System.currentTimeMillis();
-                        if (agora - ultimoRefreshAcesso >= 300000L) {
+                        if (agora - ultimoRefreshAcesso >= 15000L) {
                             try {
                                 TechCellAccess.atualizarDaNuvem(app);
                                 ultimoRefreshAcesso = agora;
