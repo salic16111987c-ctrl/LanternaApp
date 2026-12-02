@@ -165,32 +165,68 @@ public class TechCellCloudActivity extends Activity {
         if(ocupado)return;
         ocupado=true;criar.setEnabled(false);entrar.setEnabled(false);criar.setText("Criando conta…");
         TechCellCloudSync.auth(this).createUserWithEmailAndPassword(email,senha).addOnCompleteListener(this,t->{
-            if(!t.isSuccessful()){
-                ocupado=false;
-                mostrarErro("Não foi possível criar a conta",TechCellCloudUsers.mensagem(t.getException()));
-                render();return;
+            if(t.isSuccessful()){
+                registrarPrimeiroAdministrador(criar,true);
+                return;
             }
-            criar.setText("Registrando empresa…");
-            new Thread(()->{
-                TechCellCloudSync.Resultado r=TechCellCloudSync.testarRegistrarEmpresa(getApplicationContext());
-                if(r.ok){
-                    try{TechCellCloudUsers.garantirProprietario(getApplicationContext());}
-                    catch(Throwable e){r.ok=false;r.mensagem="Conta criada, mas o perfil Administrador não foi confirmado: "+TechCellCloudUsers.mensagem(e);}
-                }
-                if(r.ok){
-                    try{TechCellAccess.atualizarDaNuvem(getApplicationContext());}catch(Throwable ignored){}
-                }
-                TechCellCloudSync.Resultado fim=r;
-                runOnUiThread(()->{
+
+            Throwable erro=t.getException();
+            String msg=TechCellCloudUsers.mensagem(erro);
+            String base=msg==null?"":msg.toLowerCase(Locale.ROOT);
+            boolean jaExiste=base.contains("already in use") ||
+                    base.contains("already exists") ||
+                    base.contains("já está") ||
+                    base.contains("email-already-in-use");
+
+            if(!jaExiste){
+                ocupado=false;
+                mostrarErro("Não foi possível criar a conta",msg);
+                render();
+                return;
+            }
+
+            criar.setText("Conta já existe • entrando…");
+            TechCellCloudSync.auth(this).signInWithEmailAndPassword(email,senha).addOnCompleteListener(this,login->{
+                if(!login.isSuccessful()){
                     ocupado=false;
-                    String msg=fim.ok
-                            ? "Conta Administrador criada e empresa registrada na nuvem. Agora você pode cadastrar as outras contas."
-                            : "A conta foi criada e ficou conectada, mas a empresa ainda não foi registrada.\n\n"+fim.mensagem+"\n\nVocê poderá usar o botão de registrar empresa para tentar novamente.";
-                    new AlertDialog.Builder(this).setTitle(fim.ok?"Administrador criado ✓":"Conta criada — falta registrar empresa")
-                            .setMessage(msg).setPositiveButton("OK",(d,w)->render()).setCancelable(false).show();
-                });
-            },"TechCell-Cloud-FirstAdmin").start();
+                    mostrarErro("Conta já cadastrada",
+                            "Este e-mail já existe no Firebase. Use a senha dessa conta para vinculá-la como Master desta empresa.\n\n"+
+                                    TechCellCloudUsers.mensagem(login.getException()));
+                    render();
+                    return;
+                }
+                registrarPrimeiroAdministrador(criar,false);
+            });
         });
+    }
+
+    private void registrarPrimeiroAdministrador(Button criar,boolean contaNova){
+        criar.setText(contaNova?"Registrando empresa…":"Vinculando conta existente…");
+        new Thread(()->{
+            TechCellCloudSync.Resultado r=TechCellCloudSync.testarRegistrarEmpresa(getApplicationContext());
+            if(r.ok){
+                try{TechCellCloudUsers.garantirProprietario(getApplicationContext());}
+                catch(Throwable e){
+                    r.ok=false;
+                    r.mensagem="A conta foi autenticada, mas o perfil Master não foi confirmado: "+TechCellCloudUsers.mensagem(e);
+                }
+            }
+            if(r.ok){
+                try{TechCellAccess.atualizarDaNuvem(getApplicationContext());}catch(Throwable ignored){}
+            }
+            TechCellCloudSync.Resultado fim=r;
+            runOnUiThread(()->{
+                ocupado=false;
+                String acao=contaNova?"criada":"existente vinculada";
+                String msg=fim.ok
+                        ? "Conta Administrador "+acao+" e empresa registrada na nuvem. Agora você pode cadastrar as outras contas."
+                        : "A conta ficou conectada, mas a empresa ainda não foi registrada.\n\n"+fim.mensagem+
+                          "\n\nVocê poderá usar o botão de registrar empresa para tentar novamente.";
+                new AlertDialog.Builder(this)
+                        .setTitle(fim.ok?"Administrador pronto ✓":"Conta conectada — falta registrar empresa")
+                        .setMessage(msg).setPositiveButton("OK",(d,w)->render()).setCancelable(false).show();
+            });
+        },"TechCell-Cloud-FirstAdmin").start();
     }
 
     private void adicionarOperacoes(LinearLayout root,boolean masterFisico,boolean administrador,TechCellCloudSync.Estado estado){

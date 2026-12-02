@@ -10,8 +10,8 @@ android {
         applicationId = "com.techcell.techcellacs.gestao.pdvpreview"
         minSdk = 24
         targetSdk = 35
-        versionCode = 487
-        versionName = "3.0.0-alpha42-pdvpreview-r57"
+        versionCode = 488
+        versionName = "3.0.0-alpha42-pdvpreview-r58"
     }
 
     buildTypes {
