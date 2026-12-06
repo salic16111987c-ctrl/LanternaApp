@@ -19,12 +19,13 @@ public class MainActivity extends Activity {
  volatile String token="";
  final StringBuilder report=new StringBuilder();
  final AtomicBoolean testing=new AtomicBoolean(false);
+ final AtomicBoolean stable=new AtomicBoolean(false);
  TextView log; EditText host,key; LinearLayout layout;
  void line(String s){String entry=new java.text.SimpleDateFormat("HH:mm:ss",Locale.US).format(new Date())+" "+s+"\n"; synchronized(report){report.append(entry);} runOnUiThread(()->log.append(entry));}
  void button(String name,Runnable action){Button b=new Button(this);b.setText(name);layout.addView(b);b.setOnClickListener(v->action.run());}
  @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
  ScrollView scroll=new ScrollView(this);layout=new LinearLayout(this);layout.setOrientation(1);layout.setPadding(24,48,24,24);scroll.addView(layout);setContentView(scroll);
- TextView title=new TextView(this);title.setText("TECH CELL LAB R02\nDiagnóstico TCP • porta 18765");title.setTextSize(24);layout.addView(title);
+ TextView title=new TextView(this);title.setText("TECH CELL LAB R03\nDiagnóstico TCP • porta 18765");title.setTextSize(24);layout.addView(title);
  host=new EditText(this);host.setHint("IP do servidor (IPv4 ou IPv6)");host.setSingleLine();layout.addView(host);
  key=new EditText(this);key.setHint("Código de teste do servidor");key.setSingleLine();layout.addView(key);
  button("IDENTIFICAR IPs",()->new Thread(()->addresses()).start());
@@ -32,17 +33,61 @@ public class MainActivity extends Activity {
  button("ENCERRAR SERVIDOR",()->stopServer());
  button("TESTAR CONEXÃO",()->{String h=host.getText().toString().trim(), k=key.getText().toString().trim();new Thread(()->test(h,k)).start();});
  button("TESTE AUTOMÁTICO (10)",()->{String h=host.getText().toString().trim(),k=key.getText().toString().trim();if(!testing.compareAndSet(false,true))return;new Thread(()->{try{long sum=0,min=Long.MAX_VALUE,max=0;int ok=0;for(int j=1;j<=10;j++){line("Tentativa "+j+"/10");long ms=test(h,k);if(ms>=0){ok++;sum+=ms;min=Math.min(min,ms);max=Math.max(max,ms);}Thread.sleep(500);}line("RESUMO: "+ok+" sucessos, "+(10-ok)+" falhas"+(ok>0?"; mínimo "+min+" ms; média "+(sum/ok)+" ms; máximo "+max+" ms":""));}catch(InterruptedException e){Thread.currentThread().interrupt();}finally{testing.set(false);}}).start();});
- button("SALVAR RELATÓRIO TXT",()->{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.setType("text/plain");i.addCategory(Intent.CATEGORY_OPENABLE);i.putExtra(Intent.EXTRA_TITLE,"TECH_CELL_LAB_R02_"+System.currentTimeMillis()+".txt");startActivityForResult(i,22);});
+ button("ESTABILIDADE 10 MIN (IPv6/TCP)",()->{String h=host.getText().toString().trim(),k=key.getText().toString().trim();if(!stable.compareAndSet(false,true)){line("Teste de estabilidade já em andamento.");return;}new Thread(()->stability(h,k)).start();});
+ button("PARAR TESTE DE ESTABILIDADE",()->{stable.set(false);line("Parada solicitada.");});
+ button("SALVAR RELATÓRIO TXT",()->{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.setType("text/plain");i.addCategory(Intent.CATEGORY_OPENABLE);i.putExtra(Intent.EXTRA_TITLE,"TECH_CELL_LAB_R03_"+System.currentTimeMillis()+".txt");startActivityForResult(i,22);});
  button("COPIAR RELATÓRIO COMPLETO",()->{android.content.ClipboardManager cm=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);cm.setPrimaryClip(android.content.ClipData.newPlainText("Relatório",snapshot()));Toast.makeText(this,"Relatório copiado",Toast.LENGTH_SHORT).show();});
- button("COMPARTILHAR RELATÓRIO",()->{try{File f=new File(getCacheDir(),"report.txt");try(FileOutputStream o=new FileOutputStream(f)){o.write(snapshot().getBytes(StandardCharsets.UTF_8));}Intent i=new Intent(Intent.ACTION_SEND);i.setType("text/plain");i.putExtra(Intent.EXTRA_STREAM,android.net.Uri.parse("content://br.techcell.lab.report/report.txt"));i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivity(Intent.createChooser(i,"Relatório R02"));}catch(Exception e){line("Exportação: "+e);}});
+ button("COMPARTILHAR RELATÓRIO",()->{try{File f=new File(getCacheDir(),"report.txt");try(FileOutputStream o=new FileOutputStream(f)){o.write(snapshot().getBytes(StandardCharsets.UTF_8));}Intent i=new Intent(Intent.ACTION_SEND);i.setType("text/plain");i.putExtra(Intent.EXTRA_STREAM,android.net.Uri.parse("content://br.techcell.lab.report/report.txt"));i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivity(Intent.createChooser(i,"Relatório R03"));}catch(Exception e){line("Exportação: "+e);}});
  log=new TextView(this);log.setTextIsSelectable(true);layout.addView(log);line("Laboratório sem dados comerciais. TCP sem criptografia: somente teste fictício. Mantenha a tela aberta.");new Thread(()->addresses()).start();
  }
  String snapshot(){synchronized(report){return report.toString();}}
  @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==22&&result==RESULT_OK&&data!=null){try(OutputStream o=getContentResolver().openOutputStream(data.getData())){o.write(snapshot().getBytes(StandardCharsets.UTF_8));Toast.makeText(this,"Relatório salvo",Toast.LENGTH_SHORT).show();}catch(Exception e){line("Salvar: "+e);}}}
  void addresses(){try{for(NetworkInterface n:Collections.list(NetworkInterface.getNetworkInterfaces())){if(!n.isUp()||n.isLoopback())continue;for(InetAddress a:Collections.list(n.getInetAddresses()))line(n.getName()+" "+a.getHostAddress());}}catch(Exception e){line("IPs: "+e);}}
  void startServer(){if(!running.compareAndSet(false,true))return;byte[] r=new byte[12];new SecureRandom().nextBytes(r);token=android.util.Base64.encodeToString(r,android.util.Base64.NO_WRAP|android.util.Base64.URL_SAFE);key.setText(token);
- new Thread(()->{try(ServerSocket ss=new ServerSocket()){server=ss;ss.setReuseAddress(true);ss.bind(new InetSocketAddress(PORT));line("Servidor ativo na porta "+PORT+"; copie o código para o cliente.");while(running.get()){try(Socket s=ss.accept()){s.setSoTimeout(3000);DataInputStream in=new DataInputStream(s.getInputStream());DataOutputStream out=new DataOutputStream(s.getOutputStream());byte[] buf=new byte[64];int len=in.readUnsignedByte();if(len>64)continue;in.readFully(buf,0,len);String received=new String(buf,0,len,StandardCharsets.UTF_8);if(token.equals(received)){out.writeUTF("TECHCELL-R01-OK");out.flush();line("Teste recebido de "+s.getInetAddress().getHostAddress());}else line("Código incorreto");}catch(IOException e){if(running.get())line("Conexão: "+e.getClass().getSimpleName());}}}catch(Exception e){line("Servidor: "+e);}finally{running.set(false);server=null;}}).start();}
+ new Thread(()->{try(ServerSocket ss=new ServerSocket()){server=ss;ss.setReuseAddress(true);ss.bind(new InetSocketAddress(PORT));line("Servidor ativo na porta "+PORT+"; copie o código para o cliente.");while(running.get()){try(Socket s=ss.accept()){s.setSoTimeout(3000);DataInputStream in=new DataInputStream(s.getInputStream());DataOutputStream out=new DataOutputStream(s.getOutputStream());byte[] buf=new byte[64];int len=in.readUnsignedByte();if(len==0){String received=in.readUTF();if(!token.equals(received)){out.writeUTF("AUTH_FAIL");out.flush();continue;}out.writeUTF("TECHCELL-R03-READY");out.flush();line("Sessão R03 iniciada: "+s.getInetAddress().getHostAddress());s.setSoTimeout(15000);while(running.get()){String ping;try{ping=in.readUTF();}catch(java.net.SocketTimeoutException e){line("Sessão sem mensagens por 15s");break;}catch(java.io.EOFException e){break;}if(!ping.startsWith("PING:"))break;out.writeUTF("PONG:"+ping.substring(5));out.flush();}line("Sessão R03 encerrada");continue;}if(len>64)continue;in.readFully(buf,0,len);String received=new String(buf,0,len,StandardCharsets.UTF_8);if(token.equals(received)){out.writeUTF("TECHCELL-R01-OK");out.flush();line("Teste recebido de "+s.getInetAddress().getHostAddress());}else line("Código incorreto");}catch(IOException e){if(running.get())line("Conexão: "+e.getClass().getSimpleName());}}}catch(Exception e){line("Servidor: "+e);}finally{running.set(false);server=null;}}).start();}
  void stopServer(){running.set(false);try{if(server!=null)server.close();}catch(IOException ignored){}line("Servidor encerrado");}
  long test(String h,String k){if(h.startsWith("[")&&h.endsWith("]"))h=h.substring(1,h.length()-1);byte[] bytes=k.getBytes(StandardCharsets.UTF_8);if(h.isEmpty()||bytes.length==0||bytes.length>64){line("Preencha IP e código.");return -1;}long start=android.os.SystemClock.elapsedRealtime();try(Socket s=new Socket()){s.connect(new InetSocketAddress(h,PORT),5000);s.setSoTimeout(5000);DataOutputStream out=new DataOutputStream(s.getOutputStream());out.writeByte(bytes.length);out.write(bytes);out.flush();String response=new DataInputStream(s.getInputStream()).readUTF();long ms=android.os.SystemClock.elapsedRealtime()-start;boolean ok=response.equals("TECHCELL-R01-OK");line(ok?"SUCESSO "+h+" em "+ms+" ms":"Resposta inválida");return ok?ms:-1;}catch(Exception e){line("FALHA "+h+": "+e.getClass().getSimpleName()+" "+e.getMessage());return -1;}}
- @Override protected void onDestroy(){stopServer();super.onDestroy();}
+
+ void stability(String h,String k){
+  if(h.startsWith("[")&&h.endsWith("]"))h=h.substring(1,h.length()-1);
+  if(h.isEmpty()||k.isEmpty()){line("Informe IP e código antes de iniciar.");stable.set(false);return;}
+  final long start=android.os.SystemClock.elapsedRealtime(),deadline=start+600000;
+  int sent=0,received=0,disconnects=0,reconnects=0;long total=0,min=Long.MAX_VALUE,max=0;
+  Socket socket=null;DataInputStream in=null;DataOutputStream out=null;
+  line("R03 INÍCIO: 10 minutos, 1 mensagem/5s, TCP persistente. Apenas dados fictícios.");
+  try{
+   while(stable.get()&&android.os.SystemClock.elapsedRealtime()<deadline){
+    if(socket==null){
+     try{
+      socket=new Socket();socket.connect(new InetSocketAddress(h,PORT),5000);socket.setSoTimeout(10000);
+      in=new DataInputStream(socket.getInputStream());out=new DataOutputStream(socket.getOutputStream());
+      out.writeByte(0);out.writeUTF(k);out.flush();
+      if(!"TECHCELL-R03-READY".equals(in.readUTF()))throw new IOException("Servidor não reconhece protocolo R03/código");
+      if(disconnects>0)reconnects++;
+      line("SESSÃO TCP CONECTADA");
+     }catch(Exception e){line("CONEXÃO FALHOU: "+e.getClass().getSimpleName()+" "+e.getMessage());if(socket!=null)try{socket.close();}catch(Exception ignored){}socket=null;in=null;out=null;disconnects++;Thread.sleep(5000);continue;}
+    }
+    long t=android.os.SystemClock.elapsedRealtime();int seq=++sent;
+    try{
+     out.writeUTF("PING:"+seq);out.flush();
+     String answer=in.readUTF();long ms=android.os.SystemClock.elapsedRealtime()-t;
+     if(!answer.equals("PONG:"+seq))throw new IOException("Resposta inesperada: "+answer);
+     received++;total+=ms;min=Math.min(min,ms);max=Math.max(max,ms);
+     line("OK "+seq+" RTT="+ms+" ms");
+    }catch(Exception e){
+     line("DESCONECTOU na mensagem "+seq+": "+e.getClass().getSimpleName()+" "+e.getMessage());
+     disconnects++;try{socket.close();}catch(Exception ignored){}socket=null;in=null;out=null;
+    }
+    long remaining=5000-(android.os.SystemClock.elapsedRealtime()-t);
+    if(remaining>0)Thread.sleep(Math.min(remaining,Math.max(0,deadline-android.os.SystemClock.elapsedRealtime())));
+   }
+  }catch(InterruptedException e){Thread.currentThread().interrupt();}
+  finally{
+   if(socket!=null)try{socket.close();}catch(Exception ignored){}
+   long elapsed=(android.os.SystemClock.elapsedRealtime()-start)/1000;
+   line("R03 RESUMO: duração="+elapsed+"s; enviadas="+sent+"; confirmadas="+received+"; falhas="+(sent-received)+"; desconexões/tentativas falhas="+disconnects+"; reconexões="+reconnects+(received>0?"; RTT mínimo="+min+"ms; médio="+(total/received)+"ms; máximo="+max+"ms":""));
+   stable.set(false);
+  }
+ }
+ @Override protected void onDestroy(){stable.set(false);stopServer();super.onDestroy();}
 }
