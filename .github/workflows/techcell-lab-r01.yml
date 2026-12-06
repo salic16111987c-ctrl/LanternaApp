@@ -1,7 +1,7 @@
-name: TECH CELL LAB R03
+name: TECH CELL LAB R04
 on:
   push:
-    branches: [techcell-lab-r03]
+    branches: [techcell-lab-r04]
     paths:
       - 'lab-r01/**'
       - '.github/workflows/techcell-lab-r01.yml'
@@ -23,8 +23,8 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
           echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
       - run: gradle -p lab-r01 :app:assembleDebug
-      - run: cp lab-r01/app/build/outputs/apk/debug/app-debug.apk TECH_CELL_LAB_R03.apk
+      - run: cp lab-r01/app/build/outputs/apk/debug/app-debug.apk TECH_CELL_LAB_R04.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: TECH_CELL_LAB_R03
-          path: TECH_CELL_LAB_R03.apk
+          name: TECH_CELL_LAB_R04
+          path: TECH_CELL_LAB_R04.apk
