@@ -1,0 +1,24 @@
+name: TECH CELL LAB R05 APK
+on:
+  push:
+    branches: [techcell-lab-r05]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - name: Build debug APK
+        working-directory: lab-r01
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TECH_CELL_LAB_R05_APK
+          path: lab-r01/app/build/outputs/apk/debug/*.apk
