@@ -25,14 +25,18 @@ public class MainActivity extends Activity {
  android.net.ConnectivityManager connectivity;
  android.net.ConnectivityManager.NetworkCallback networkCallback;
  TextView log; EditText host,key; LinearLayout layout;
+ android.content.SharedPreferences prefs;
+ void remember(EditText field,String name){field.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence x,int st,int count,int after){}public void onTextChanged(CharSequence x,int st,int before,int count){prefs.edit().putString(name,x.toString()).apply();}public void afterTextChanged(android.text.Editable x){} });}
  void line(String s){String entry=new java.text.SimpleDateFormat("HH:mm:ss",Locale.US).format(new Date())+" "+s+"\n"; synchronized(report){report.append(entry);} runOnUiThread(()->log.append(entry));}
  void button(String name,Runnable action){Button b=new Button(this);b.setText(name);layout.addView(b);b.setOnClickListener(v->action.run());}
  @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
- initDatabase();watchNetwork();
+ initDatabase();prefs=getSharedPreferences("techcell_lab_r05_settings",MODE_PRIVATE);watchNetwork();
  ScrollView scroll=new ScrollView(this);layout=new LinearLayout(this);layout.setOrientation(1);layout.setPadding(24,48,24,24);scroll.addView(layout);setContentView(scroll);
- TextView title=new TextView(this);title.setText("TECH CELL LAB R04\nDiagnóstico TCP • porta 18765");title.setTextSize(24);layout.addView(title);
+ TextView title=new TextView(this);title.setText("TECH CELL LAB R05\nDiagnóstico TCP • porta 18765");title.setTextSize(24);layout.addView(title);
  host=new EditText(this);host.setHint("IP do servidor (IPv4 ou IPv6)");host.setSingleLine();layout.addView(host);
  key=new EditText(this);key.setHint("Código de teste do servidor");key.setSingleLine();layout.addView(key);
+ host.setText(prefs.getString("host",""));key.setText(prefs.getString("key",""));
+ remember(host,"host");remember(key,"key");
  button("IDENTIFICAR IPs",()->new Thread(()->addresses()).start());
  button("INICIAR SERVIDOR",()->startServer());
  button("ENCERRAR SERVIDOR",()->stopServer());
@@ -44,15 +48,15 @@ public class MainActivity extends Activity {
  button("SINCRONIZAR FILA R04",()->{String h=host.getText().toString().trim(),k=key.getText().toString().trim();if(syncing.compareAndSet(false,true))new Thread(()->syncSales(h,k)).start();});
  button("PARAR SINCRONIZAÇÃO",()->{syncing.set(false);line("Pausa solicitada: pendências preservadas.");});
  button("CONSULTAR FILA LOCAL",()->new Thread(()->queueStatus()).start());
- button("SALVAR RELATÓRIO TXT",()->{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.setType("text/plain");i.addCategory(Intent.CATEGORY_OPENABLE);i.putExtra(Intent.EXTRA_TITLE,"TECH_CELL_LAB_R04_"+System.currentTimeMillis()+".txt");startActivityForResult(i,22);});
+ button("SALVAR RELATÓRIO TXT",()->{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.setType("text/plain");i.addCategory(Intent.CATEGORY_OPENABLE);i.putExtra(Intent.EXTRA_TITLE,"TECH_CELL_LAB_R05_"+System.currentTimeMillis()+".txt");startActivityForResult(i,22);});
  button("COPIAR RELATÓRIO COMPLETO",()->{android.content.ClipboardManager cm=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);cm.setPrimaryClip(android.content.ClipData.newPlainText("Relatório",snapshot()));Toast.makeText(this,"Relatório copiado",Toast.LENGTH_SHORT).show();});
  button("COMPARTILHAR RELATÓRIO",()->{try{File f=new File(getCacheDir(),"report.txt");try(FileOutputStream o=new FileOutputStream(f)){o.write(snapshot().getBytes(StandardCharsets.UTF_8));}Intent i=new Intent(Intent.ACTION_SEND);i.setType("text/plain");i.putExtra(Intent.EXTRA_STREAM,android.net.Uri.parse("content://br.techcell.lab.report/report.txt"));i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivity(Intent.createChooser(i,"Relatório R04"));}catch(Exception e){line("Exportação: "+e);}});
- log=new TextView(this);log.setTextIsSelectable(true);layout.addView(log);line("Laboratório sem dados comerciais. TCP sem criptografia: somente teste fictício. Mantenha a tela aberta.");new Thread(()->addresses()).start();
+ log=new TextView(this);log.setTextIsSelectable(true);layout.addView(log);line("R05: IPv6 e código restaurados das configurações locais.");line("Laboratório sem dados comerciais. TCP sem criptografia: somente teste fictício. Mantenha a tela aberta.");new Thread(()->addresses()).start();
  }
  String snapshot(){synchronized(report){return report.toString();}}
  @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==22&&result==RESULT_OK&&data!=null){try(OutputStream o=getContentResolver().openOutputStream(data.getData())){o.write(snapshot().getBytes(StandardCharsets.UTF_8));Toast.makeText(this,"Relatório salvo",Toast.LENGTH_SHORT).show();}catch(Exception e){line("Salvar: "+e);}}}
  void addresses(){try{for(NetworkInterface n:Collections.list(NetworkInterface.getNetworkInterfaces())){if(!n.isUp()||n.isLoopback())continue;for(InetAddress a:Collections.list(n.getInetAddresses()))line(n.getName()+" "+a.getHostAddress());}}catch(Exception e){line("IPs: "+e);}}
- void startServer(){if(!running.compareAndSet(false,true))return;byte[] r=new byte[12];new SecureRandom().nextBytes(r);token=android.util.Base64.encodeToString(r,android.util.Base64.NO_WRAP|android.util.Base64.URL_SAFE);key.setText(token);
+ void startServer(){if(!running.compareAndSet(false,true))return;token=prefs.getString("server_token","");if(token.isEmpty()){byte[] r=new byte[12];new SecureRandom().nextBytes(r);token=android.util.Base64.encodeToString(r,android.util.Base64.NO_WRAP|android.util.Base64.URL_SAFE);prefs.edit().putString("server_token",token).apply();}key.setText(token);
  new Thread(()->{try(ServerSocket ss=new ServerSocket()){server=ss;ss.setReuseAddress(true);ss.bind(new InetSocketAddress(PORT));line("Servidor ativo na porta "+PORT+"; copie o código para o cliente.");while(running.get()){try(Socket s=ss.accept()){s.setSoTimeout(3000);DataInputStream in=new DataInputStream(s.getInputStream());DataOutputStream out=new DataOutputStream(s.getOutputStream());byte[] buf=new byte[64];int len=in.readUnsignedByte();if(len==0){String received=in.readUTF();if(!token.equals(received)){out.writeUTF("AUTH_FAIL");out.flush();continue;}out.writeUTF("TECHCELL-R03-READY");out.flush();line("Sessão R03 iniciada: "+s.getInetAddress().getHostAddress());s.setSoTimeout(15000);while(running.get()){String ping;try{ping=in.readUTF();}catch(java.net.SocketTimeoutException e){line("Sessão sem mensagens por 15s");break;}catch(java.io.EOFException e){break;}if(ping.startsWith("PING:")){out.writeUTF("PONG:"+ping.substring(5));out.flush();continue;}
  if(ping.startsWith("SALE:")){String id=ping.substring(5);if(!id.matches("[a-f0-9-]{36}")){out.writeUTF("BAD_ID");out.flush();continue;}boolean fresh=receiveSale(id);out.writeUTF("ACK:"+id);out.flush();line((fresh?"RECEBIDA ":"DUPLICADA ")+id);continue;}
  break;}line("Sessão R03 encerrada");continue;}if(len>64)continue;in.readFully(buf,0,len);String received=new String(buf,0,len,StandardCharsets.UTF_8);if(token.equals(received)){out.writeUTF("TECHCELL-R01-OK");out.flush();line("Teste recebido de "+s.getInetAddress().getHostAddress());}else line("Código incorreto");}catch(IOException e){if(running.get())line("Conexão: "+e.getClass().getSimpleName());}}}catch(Exception e){line("Servidor: "+e);}finally{running.set(false);server=null;}}).start();}
