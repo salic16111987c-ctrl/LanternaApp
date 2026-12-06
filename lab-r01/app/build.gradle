@@ -1,4 +1,4 @@
 plugins { id 'com.android.application' version '8.7.3' }
 android { namespace 'br.techcell.lab'; compileSdk 35
- defaultConfig { applicationId 'br.techcell.lab'; minSdk 26; targetSdk 35; versionCode 7; versionName 'R06' }
+ defaultConfig { applicationId 'br.techcell.lab'; minSdk 26; targetSdk 35; versionCode 8; versionName 'R07' }
 }
