@@ -40,7 +40,7 @@ public class MainActivity extends Activity {
  @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
  initDatabase();prefs=getSharedPreferences("techcell_lab_r05_settings",MODE_PRIVATE);
  ScrollView scroll=new ScrollView(this);layout=new LinearLayout(this);layout.setOrientation(1);layout.setPadding(24,48,24,24);scroll.addView(layout);setContentView(scroll);
- TextView title=new TextView(this);title.setText("TECH CELL LAB R07\nConexão e fila automática (laboratório)");title.setTextSize(24);layout.addView(title);
+ TextView title=new TextView(this);title.setText("TECH CELL LAB R08\nCatálogo e vendas sincronizados (laboratório)");title.setTextSize(24);layout.addView(title);
  host=new EditText(this);host.setHint("IP do servidor (IPv4 ou IPv6)");host.setSingleLine();layout.addView(host);
  key=new EditText(this);key.setHint("Código de teste do servidor");key.setSingleLine();layout.addView(key);
  host.setText(prefs.getString("host",""));key.setText(prefs.getString("key",""));
@@ -59,6 +59,8 @@ public class MainActivity extends Activity {
  button("SINCRONIZAR FILA R04",()->{saveSettings();String h=host.getText().toString().trim(),k=key.getText().toString().trim();if(syncing.compareAndSet(false,true))new Thread(()->syncSales(h,k)).start();});
  button("PARAR SINCRONIZAÇÃO",()->{syncing.set(false);line("Pausa solicitada: pendências preservadas.");});
  button("CONSULTAR FILA LOCAL",()->new Thread(()->queueStatus()).start());
+ button("CADASTRAR PRODUTO PARA SINCRONIZAR",()->showProductDialog());
+ button("VER PRODUTOS RECEBIDOS",()->new Thread(()->showProducts()).start());
  button("SALVAR RELATÓRIO TXT",()->{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.setType("text/plain");i.addCategory(Intent.CATEGORY_OPENABLE);i.putExtra(Intent.EXTRA_TITLE,"TECH_CELL_LAB_R05_"+System.currentTimeMillis()+".txt");startActivityForResult(i,22);});
  button("COPIAR RELATÓRIO COMPLETO",()->{android.content.ClipboardManager cm=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);cm.setPrimaryClip(android.content.ClipData.newPlainText("Relatório",snapshot()));Toast.makeText(this,"Relatório copiado",Toast.LENGTH_SHORT).show();});
  button("COMPARTILHAR RELATÓRIO",()->{try{File f=new File(getCacheDir(),"report.txt");try(FileOutputStream o=new FileOutputStream(f)){o.write(snapshot().getBytes(StandardCharsets.UTF_8));}Intent i=new Intent(Intent.ACTION_SEND);i.setType("text/plain");i.putExtra(Intent.EXTRA_STREAM,android.net.Uri.parse("content://br.techcell.lab.report/report.txt"));i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivity(Intent.createChooser(i,"Relatório R04"));}catch(Exception e){line("Exportação: "+e);}});
@@ -69,6 +71,7 @@ public class MainActivity extends Activity {
  void addresses(){try{for(NetworkInterface n:Collections.list(NetworkInterface.getNetworkInterfaces())){if(!n.isUp()||n.isLoopback())continue;for(InetAddress a:Collections.list(n.getInetAddresses()))line(n.getName()+" "+a.getHostAddress());}}catch(Exception e){line("IPs: "+e);}}
  void startServer(){saveSettings();if(!running.compareAndSet(false,true))return;token=prefs.getString("server_token","");if(token.isEmpty()){byte[] r=new byte[12];new SecureRandom().nextBytes(r);token=android.util.Base64.encodeToString(r,android.util.Base64.NO_WRAP|android.util.Base64.URL_SAFE);prefs.edit().putString("server_token",token).apply();}key.setText(token);
  new Thread(()->{try(ServerSocket ss=new ServerSocket()){server=ss;ss.setReuseAddress(true);ss.bind(new InetSocketAddress(PORT));line("Servidor ativo na porta "+PORT+"; copie o código para o cliente.");while(running.get()){try(Socket s=ss.accept()){s.setSoTimeout(3000);DataInputStream in=new DataInputStream(s.getInputStream());DataOutputStream out=new DataOutputStream(s.getOutputStream());byte[] buf=new byte[64];int len=in.readUnsignedByte();if(len==0){String received=in.readUTF();if(!token.equals(received)){out.writeUTF("AUTH_FAIL");out.flush();continue;}out.writeUTF("TECHCELL-R03-READY");out.flush();line("Sessão R03 iniciada: "+s.getInetAddress().getHostAddress());s.setSoTimeout(15000);while(running.get()){String ping;try{ping=in.readUTF();}catch(java.net.SocketTimeoutException e){line("Sessão sem mensagens por 15s");break;}catch(java.io.EOFException e){break;}if(ping.startsWith("PING:")){out.writeUTF("PONG:"+ping.substring(5));out.flush();continue;}
+ if(ping.startsWith("PRODUCT:")){try{String payload=ping.substring(8);String[] fields=new String(android.util.Base64.decode(payload,android.util.Base64.NO_WRAP),StandardCharsets.UTF_8).split("\\|",-1);if(fields.length!=4||!fields[0].matches("[a-zA-Z0-9_-]{1,40}"))throw new IOException("Produto inválido");android.content.ContentValues v=new android.content.ContentValues();v.put("sku",fields[0]);v.put("description",fields[1]);v.put("price_cents",Long.parseLong(fields[2]));v.put("stock",Long.parseLong(fields[3]));db.getWritableDatabase().insertWithOnConflict("products",null,v,android.database.sqlite.SQLiteDatabase.CONFLICT_REPLACE);out.writeUTF("PRODUCT_ACK:"+fields[0]);out.flush();line("PRODUTO ATUALIZADO: "+fields[0]);}catch(Exception ex){out.writeUTF("PRODUCT_ERROR");out.flush();}continue;}
  if(ping.startsWith("SALE:")){String id=ping.substring(5);if(!id.matches("[a-f0-9-]{36}")){out.writeUTF("BAD_ID");out.flush();continue;}boolean fresh=receiveSale(id);out.writeUTF("ACK:"+id);out.flush();line((fresh?"RECEBIDA ":"DUPLICADA ")+id);continue;}
  break;}line("Sessão R03 encerrada");continue;}if(len>64)continue;in.readFully(buf,0,len);String received=new String(buf,0,len,StandardCharsets.UTF_8);if(token.equals(received)){out.writeUTF("TECHCELL-R01-OK");out.flush();line("Teste recebido de "+s.getInetAddress().getHostAddress());}else line("Código incorreto");}catch(IOException e){if(running.get())line("Conexão: "+e.getClass().getSimpleName());}}}catch(Exception e){line("Servidor: "+e);}finally{running.set(false);server=null;}}).start();}
  void stopServer(){running.set(false);try{if(server!=null)server.close();}catch(IOException ignored){}line("Servidor encerrado");}
@@ -117,12 +120,14 @@ public class MainActivity extends Activity {
  }
 
  void initDatabase(){
-  db=new android.database.sqlite.SQLiteOpenHelper(this,"techcell_lab_r04.db",null,1){
+  db=new android.database.sqlite.SQLiteOpenHelper(this,"techcell_lab_r04.db",null,2){
    public void onCreate(android.database.sqlite.SQLiteDatabase d){
     d.execSQL("CREATE TABLE outbound(id TEXT PRIMARY KEY, state INTEGER NOT NULL DEFAULT 0)");
     d.execSQL("CREATE TABLE inbound(id TEXT PRIMARY KEY, received_at INTEGER NOT NULL)");
+    d.execSQL("CREATE TABLE products(sku TEXT PRIMARY KEY, description TEXT NOT NULL, price_cents INTEGER NOT NULL, stock INTEGER NOT NULL)");
+    d.execSQL("CREATE TABLE product_outbound(sku TEXT PRIMARY KEY, payload TEXT NOT NULL, state INTEGER NOT NULL DEFAULT 0)");
    }
-   public void onUpgrade(android.database.sqlite.SQLiteDatabase d,int a,int b){}
+   public void onUpgrade(android.database.sqlite.SQLiteDatabase d,int a,int b){if(a<2){d.execSQL("CREATE TABLE IF NOT EXISTS products(sku TEXT PRIMARY KEY, description TEXT NOT NULL, price_cents INTEGER NOT NULL, stock INTEGER NOT NULL)");d.execSQL("CREATE TABLE IF NOT EXISTS product_outbound(sku TEXT PRIMARY KEY, payload TEXT NOT NULL, state INTEGER NOT NULL DEFAULT 0)");}}
   };
  }
  void startAutomaticSync(){if(!"caixa".equals(prefs.getString("role","")))return;String h=host.getText().toString().trim(),k=key.getText().toString().trim();if(h.isEmpty()||k.isEmpty()){line("CAIXA: falta configurar endereço/código do Master uma vez.");return;}if(syncing.compareAndSet(false,true))new Thread(()->syncSales(h,k)).start();}
@@ -160,13 +165,16 @@ public class MainActivity extends Activity {
   try{c.moveToFirst();return c.getInt(0);}finally{c.close();}
  }
  void queueStatus(){line("FILA R04: pendentes="+count("outbound","state=0")+"; confirmadas="+count("outbound","state=1")+"; únicas recebidas neste aparelho="+count("inbound",""));}
+ String nextProduct(){android.database.Cursor cur=db.getReadableDatabase().rawQuery("SELECT sku,payload FROM product_outbound WHERE state=0 ORDER BY rowid LIMIT 1",null);try{return cur.moveToFirst()?cur.getString(0)+"|"+cur.getString(1):null;}finally{cur.close();}}
+ void showProductDialog(){LinearLayout l=new LinearLayout(this);l.setOrientation(1);EditText sku=new EditText(this),desc=new EditText(this),price=new EditText(this),stock=new EditText(this);sku.setHint("Código SKU");desc.setHint("Descrição");price.setHint("Preço em centavos");stock.setHint("Estoque (unidades)");price.setInputType(2);stock.setInputType(2);for(EditText e:new EditText[]{sku,desc,price,stock})l.addView(e);new android.app.AlertDialog.Builder(this).setTitle("Cadastrar produto no Caixa").setView(l).setPositiveButton("SALVAR",(dialog,which)->{try{String s=sku.getText().toString().trim(),d=desc.getText().toString().trim();if(!s.matches("[a-zA-Z0-9_-]{1,40}")||d.isEmpty()||d.contains("|"))throw new IllegalArgumentException("SKU ou descrição inválidos");long pc=Long.parseLong(price.getText().toString()),st=Long.parseLong(stock.getText().toString());if(pc<0||st<0)throw new IllegalArgumentException("Valores negativos");String payload=android.util.Base64.encodeToString((s+"|"+d+"|"+pc+"|"+st).getBytes(StandardCharsets.UTF_8),android.util.Base64.NO_WRAP);android.content.ContentValues v=new android.content.ContentValues();v.put("sku",s);v.put("description",d);v.put("price_cents",pc);v.put("stock",st);db.getWritableDatabase().insertWithOnConflict("products",null,v,android.database.sqlite.SQLiteDatabase.CONFLICT_REPLACE);android.content.ContentValues q=new android.content.ContentValues();q.put("sku",s);q.put("payload",payload);q.put("state",0);db.getWritableDatabase().insertWithOnConflict("product_outbound",null,q,android.database.sqlite.SQLiteDatabase.CONFLICT_REPLACE);line("PRODUTO NA FILA: "+s);startAutomaticSync();}catch(Exception ex){line("ERRO AO CADASTRAR: "+ex.getMessage());}}).setNegativeButton("CANCELAR",null).show();}
+ void showProducts(){android.database.Cursor cur=db.getReadableDatabase().rawQuery("SELECT sku,description,price_cents,stock FROM products ORDER BY sku LIMIT 100",null);try{line("CATÁLOGO LOCAL:");while(cur.moveToNext())line(cur.getString(0)+" | "+cur.getString(1)+" | R$ "+String.format(Locale.US,"%.2f",cur.getLong(2)/100.0)+" | estoque "+cur.getLong(3));}finally{cur.close();}}
  void syncSales(String h,String k){
   if(h.startsWith("[")&&h.endsWith("]"))h=h.substring(1,h.length()-1);
   if(h.isEmpty()||k.isEmpty()){line("Preencha IP e código.");syncing.set(false);return;}
   int attempts=0,acks=0;
   try{
    while(syncing.get()){
-    if(nextSale()==null){if(!lastQueueEmpty){line("SINCRONIZAÇÃO EM DIA: fila concluída.");lastQueueEmpty=true;}Thread.sleep(2000);continue;}lastQueueEmpty=false;
+    if(nextSale()==null&&nextProduct()==null){if(!lastQueueEmpty){line("SINCRONIZAÇÃO EM DIA: fila concluída.");lastQueueEmpty=true;}Thread.sleep(2000);continue;}lastQueueEmpty=false;
     try(Socket socket=new Socket()){
      socket.connect(new InetSocketAddress(h,PORT),5000);socket.setSoTimeout(10000);
      DataInputStream in=new DataInputStream(socket.getInputStream());DataOutputStream out=new DataOutputStream(socket.getOutputStream());
@@ -174,6 +182,7 @@ public class MainActivity extends Activity {
      if(!"TECHCELL-R03-READY".equals(in.readUTF()))throw new IOException("Autenticação/protocolo inválido");
      line("CONECTADO AO MASTER: enviando vendas pendentes.");lastConnectionError="";consecutiveFailures=0;
      while(syncing.get()){
+      String product=nextProduct();if(product!=null){String[] item=product.split("\\|",2);out.writeUTF("PRODUCT:"+item[1]);out.flush();String ack=in.readUTF();if(!ack.equals("PRODUCT_ACK:"+item[0]))throw new IOException("ACK de produto inválido");android.content.ContentValues pv=new android.content.ContentValues();pv.put("state",1);db.getWritableDatabase().update("product_outbound",pv,"sku=?",new String[]{item[0]});line("PRODUTO SINCRONIZADO: "+item[0]);continue;}
       String id=nextSale();if(id==null)break;
       attempts++;out.writeUTF("SALE:"+id);out.flush();
       String response=in.readUTF();
