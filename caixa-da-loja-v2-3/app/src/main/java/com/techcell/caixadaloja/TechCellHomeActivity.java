@@ -174,8 +174,8 @@ public class TechCellHomeActivity extends Activity {
         Button abrirDev=(Button)devLogin.getTag();abrirDev.setText("Entrar como Desenvolvedor  →");abrirDev.setOnClickListener(v->startActivityForResult(new Intent(this,TechCellDeveloperLoginActivity.class),REQ_DEVELOPER));devLogin.setOnClickListener(v->abrirDev.performClick());root.addView(devLogin);
 
         if(!ctx.configurado){
-            LinearLayout remoto=modulo("☁","Entrar pela internet","Aparelho novo: login + autorização do Master antes de baixar os dados.",true);
-            Button abrir=(Button)remoto.getTag();abrir.setText("Conectar à empresa  →");abrir.setOnClickListener(v->startActivityForResult(new Intent(this,TechCellCloudFirstLoginActivity.class),REQ_LOGIN));
+            LinearLayout remoto=modulo("🖥","Conectar ao servidor próprio","Use o IP do PC ou o endereço VPN do servidor para receber produtos e sincronizar as vendas.",true);
+            Button abrir=(Button)remoto.getTag();abrir.setText("Configurar servidor  →");abrir.setOnClickListener(v->startActivity(new Intent(this,ConfiguracaoDispositivoActivity.class)));
             remoto.setOnClickListener(v->abrir.performClick());root.addView(remoto);
         }
 
@@ -183,8 +183,8 @@ public class TechCellHomeActivity extends Activity {
         Button abrirGestao=(Button)gestao.getTag();abrirGestao.setOnClickListener(v->startActivity(new Intent(this,GestaoActivity.class)));gestao.setOnClickListener(v->abrirGestao.performClick());root.addView(gestao);
 
         if((!cloud&&ctx.configurado)||TechCellAccess.podeAdministrar(this)){
-            LinearLayout nuvem=modulo("☁","Nuvem Tech Cell","Empresa, sincronização e configuração da nuvem.",false);
-            Button abrirNuvem=(Button)nuvem.getTag();abrirNuvem.setOnClickListener(v->startActivity(new Intent(this,TechCellCloudActivity.class)));nuvem.setOnClickListener(v->abrirNuvem.performClick());root.addView(nuvem);
+            LinearLayout nuvem=modulo("🖥","Servidor próprio / Rede","Endereço do Master, pareamento e sincronização do banco SQLite.",false);
+            Button abrirNuvem=(Button)nuvem.getTag();abrirNuvem.setOnClickListener(v->startActivity(new Intent(this,ConfiguracaoDispositivoActivity.class)));nuvem.setOnClickListener(v->abrirNuvem.performClick());root.addView(nuvem);
         }
 
         if(cloud&&TechCellAccess.podeAdministrar(this)){
@@ -198,7 +198,7 @@ public class TechCellHomeActivity extends Activity {
         LinearLayout caixa=modulo("💵","Caixa da Loja","Caixa atual preservado para lançamentos e fechamento.",false);
         Button abrirCaixa=(Button)caixa.getTag();abrirCaixa.setOnClickListener(v->startActivity(new Intent(this,MainActivity.class)));caixa.setOnClickListener(v->abrirCaixa.performClick());root.addView(caixa);
 
-        String rodape=!ctx.configurado?"Aparelho novo • login + autorização do Master":(cloud?"Controle de acesso ativo • operação local continua disponível sem internet":"Ambiente local • ative a nuvem quando desejar acesso remoto");
+        String rodape=!ctx.configurado?"Aparelho novo • configure o servidor próprio":(cloud?"Controle de acesso ativo • operação local continua disponível sem internet":"Rede local ou VPN privada • Firebase não é necessário para sincronização");
         TextView safe=text(rodape,12,true);safe.setTextColor(TechCellUi.GREEN);safe.setGravity(Gravity.CENTER);safe.setBackground(TechCellUi.solid(this,TechCellUi.PALE_GREEN,12));safe.setPadding(dp(12),dp(11),dp(12),dp(11));
         root.addView(safe,TechCellUi.fullCardParams(this,16));setContentView(scroll);
     }
