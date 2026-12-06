@@ -52,6 +52,7 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: TechCell-PDV-Alpha42-Preview
-          path: caixa-da-loja-v2-3/build-output/TechCell-PDV-Alpha42-Preview.apk
+          if-no-files-found: error
+          name: TechCell-Servidor-Proprio-R01
+          path: caixa-da-loja-v2-3/build-output/TechCell-Servidor-Proprio-R01.apk
           retention-days: 14
