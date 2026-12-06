@@ -20,12 +20,17 @@ public class MainActivity extends Activity {
  final StringBuilder report=new StringBuilder();
  final AtomicBoolean testing=new AtomicBoolean(false);
  final AtomicBoolean stable=new AtomicBoolean(false);
+ final AtomicBoolean syncing=new AtomicBoolean(false);
+ android.database.sqlite.SQLiteOpenHelper db;
+ android.net.ConnectivityManager connectivity;
+ android.net.ConnectivityManager.NetworkCallback networkCallback;
  TextView log; EditText host,key; LinearLayout layout;
  void line(String s){String entry=new java.text.SimpleDateFormat("HH:mm:ss",Locale.US).format(new Date())+" "+s+"\n"; synchronized(report){report.append(entry);} runOnUiThread(()->log.append(entry));}
  void button(String name,Runnable action){Button b=new Button(this);b.setText(name);layout.addView(b);b.setOnClickListener(v->action.run());}
  @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+ initDatabase();watchNetwork();
  ScrollView scroll=new ScrollView(this);layout=new LinearLayout(this);layout.setOrientation(1);layout.setPadding(24,48,24,24);scroll.addView(layout);setContentView(scroll);
- TextView title=new TextView(this);title.setText("TECH CELL LAB R03\nDiagnóstico TCP • porta 18765");title.setTextSize(24);layout.addView(title);
+ TextView title=new TextView(this);title.setText("TECH CELL LAB R04\nDiagnóstico TCP • porta 18765");title.setTextSize(24);layout.addView(title);
  host=new EditText(this);host.setHint("IP do servidor (IPv4 ou IPv6)");host.setSingleLine();layout.addView(host);
  key=new EditText(this);key.setHint("Código de teste do servidor");key.setSingleLine();layout.addView(key);
  button("IDENTIFICAR IPs",()->new Thread(()->addresses()).start());
@@ -35,16 +40,22 @@ public class MainActivity extends Activity {
  button("TESTE AUTOMÁTICO (10)",()->{String h=host.getText().toString().trim(),k=key.getText().toString().trim();if(!testing.compareAndSet(false,true))return;new Thread(()->{try{long sum=0,min=Long.MAX_VALUE,max=0;int ok=0;for(int j=1;j<=10;j++){line("Tentativa "+j+"/10");long ms=test(h,k);if(ms>=0){ok++;sum+=ms;min=Math.min(min,ms);max=Math.max(max,ms);}Thread.sleep(500);}line("RESUMO: "+ok+" sucessos, "+(10-ok)+" falhas"+(ok>0?"; mínimo "+min+" ms; média "+(sum/ok)+" ms; máximo "+max+" ms":""));}catch(InterruptedException e){Thread.currentThread().interrupt();}finally{testing.set(false);}}).start();});
  button("ESTABILIDADE 10 MIN (IPv6/TCP)",()->{String h=host.getText().toString().trim(),k=key.getText().toString().trim();if(!stable.compareAndSet(false,true)){line("Teste de estabilidade já em andamento.");return;}new Thread(()->stability(h,k)).start();});
  button("PARAR TESTE DE ESTABILIDADE",()->{stable.set(false);line("Parada solicitada.");});
- button("SALVAR RELATÓRIO TXT",()->{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.setType("text/plain");i.addCategory(Intent.CATEGORY_OPENABLE);i.putExtra(Intent.EXTRA_TITLE,"TECH_CELL_LAB_R03_"+System.currentTimeMillis()+".txt");startActivityForResult(i,22);});
+ button("CRIAR 100 VENDAS FICTÍCIAS",()->new Thread(()->createSales()).start());
+ button("SINCRONIZAR FILA R04",()->{String h=host.getText().toString().trim(),k=key.getText().toString().trim();if(syncing.compareAndSet(false,true))new Thread(()->syncSales(h,k)).start();});
+ button("PARAR SINCRONIZAÇÃO",()->{syncing.set(false);line("Pausa solicitada: pendências preservadas.");});
+ button("CONSULTAR FILA LOCAL",()->new Thread(()->queueStatus()).start());
+ button("SALVAR RELATÓRIO TXT",()->{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.setType("text/plain");i.addCategory(Intent.CATEGORY_OPENABLE);i.putExtra(Intent.EXTRA_TITLE,"TECH_CELL_LAB_R04_"+System.currentTimeMillis()+".txt");startActivityForResult(i,22);});
  button("COPIAR RELATÓRIO COMPLETO",()->{android.content.ClipboardManager cm=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);cm.setPrimaryClip(android.content.ClipData.newPlainText("Relatório",snapshot()));Toast.makeText(this,"Relatório copiado",Toast.LENGTH_SHORT).show();});
- button("COMPARTILHAR RELATÓRIO",()->{try{File f=new File(getCacheDir(),"report.txt");try(FileOutputStream o=new FileOutputStream(f)){o.write(snapshot().getBytes(StandardCharsets.UTF_8));}Intent i=new Intent(Intent.ACTION_SEND);i.setType("text/plain");i.putExtra(Intent.EXTRA_STREAM,android.net.Uri.parse("content://br.techcell.lab.report/report.txt"));i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivity(Intent.createChooser(i,"Relatório R03"));}catch(Exception e){line("Exportação: "+e);}});
+ button("COMPARTILHAR RELATÓRIO",()->{try{File f=new File(getCacheDir(),"report.txt");try(FileOutputStream o=new FileOutputStream(f)){o.write(snapshot().getBytes(StandardCharsets.UTF_8));}Intent i=new Intent(Intent.ACTION_SEND);i.setType("text/plain");i.putExtra(Intent.EXTRA_STREAM,android.net.Uri.parse("content://br.techcell.lab.report/report.txt"));i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivity(Intent.createChooser(i,"Relatório R04"));}catch(Exception e){line("Exportação: "+e);}});
  log=new TextView(this);log.setTextIsSelectable(true);layout.addView(log);line("Laboratório sem dados comerciais. TCP sem criptografia: somente teste fictício. Mantenha a tela aberta.");new Thread(()->addresses()).start();
  }
  String snapshot(){synchronized(report){return report.toString();}}
  @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==22&&result==RESULT_OK&&data!=null){try(OutputStream o=getContentResolver().openOutputStream(data.getData())){o.write(snapshot().getBytes(StandardCharsets.UTF_8));Toast.makeText(this,"Relatório salvo",Toast.LENGTH_SHORT).show();}catch(Exception e){line("Salvar: "+e);}}}
  void addresses(){try{for(NetworkInterface n:Collections.list(NetworkInterface.getNetworkInterfaces())){if(!n.isUp()||n.isLoopback())continue;for(InetAddress a:Collections.list(n.getInetAddresses()))line(n.getName()+" "+a.getHostAddress());}}catch(Exception e){line("IPs: "+e);}}
  void startServer(){if(!running.compareAndSet(false,true))return;byte[] r=new byte[12];new SecureRandom().nextBytes(r);token=android.util.Base64.encodeToString(r,android.util.Base64.NO_WRAP|android.util.Base64.URL_SAFE);key.setText(token);
- new Thread(()->{try(ServerSocket ss=new ServerSocket()){server=ss;ss.setReuseAddress(true);ss.bind(new InetSocketAddress(PORT));line("Servidor ativo na porta "+PORT+"; copie o código para o cliente.");while(running.get()){try(Socket s=ss.accept()){s.setSoTimeout(3000);DataInputStream in=new DataInputStream(s.getInputStream());DataOutputStream out=new DataOutputStream(s.getOutputStream());byte[] buf=new byte[64];int len=in.readUnsignedByte();if(len==0){String received=in.readUTF();if(!token.equals(received)){out.writeUTF("AUTH_FAIL");out.flush();continue;}out.writeUTF("TECHCELL-R03-READY");out.flush();line("Sessão R03 iniciada: "+s.getInetAddress().getHostAddress());s.setSoTimeout(15000);while(running.get()){String ping;try{ping=in.readUTF();}catch(java.net.SocketTimeoutException e){line("Sessão sem mensagens por 15s");break;}catch(java.io.EOFException e){break;}if(!ping.startsWith("PING:"))break;out.writeUTF("PONG:"+ping.substring(5));out.flush();}line("Sessão R03 encerrada");continue;}if(len>64)continue;in.readFully(buf,0,len);String received=new String(buf,0,len,StandardCharsets.UTF_8);if(token.equals(received)){out.writeUTF("TECHCELL-R01-OK");out.flush();line("Teste recebido de "+s.getInetAddress().getHostAddress());}else line("Código incorreto");}catch(IOException e){if(running.get())line("Conexão: "+e.getClass().getSimpleName());}}}catch(Exception e){line("Servidor: "+e);}finally{running.set(false);server=null;}}).start();}
+ new Thread(()->{try(ServerSocket ss=new ServerSocket()){server=ss;ss.setReuseAddress(true);ss.bind(new InetSocketAddress(PORT));line("Servidor ativo na porta "+PORT+"; copie o código para o cliente.");while(running.get()){try(Socket s=ss.accept()){s.setSoTimeout(3000);DataInputStream in=new DataInputStream(s.getInputStream());DataOutputStream out=new DataOutputStream(s.getOutputStream());byte[] buf=new byte[64];int len=in.readUnsignedByte();if(len==0){String received=in.readUTF();if(!token.equals(received)){out.writeUTF("AUTH_FAIL");out.flush();continue;}out.writeUTF("TECHCELL-R03-READY");out.flush();line("Sessão R03 iniciada: "+s.getInetAddress().getHostAddress());s.setSoTimeout(15000);while(running.get()){String ping;try{ping=in.readUTF();}catch(java.net.SocketTimeoutException e){line("Sessão sem mensagens por 15s");break;}catch(java.io.EOFException e){break;}if(ping.startsWith("PING:")){out.writeUTF("PONG:"+ping.substring(5));out.flush();continue;}
+ if(ping.startsWith("SALE:")){String id=ping.substring(5);if(!id.matches("[a-f0-9-]{36}")){out.writeUTF("BAD_ID");out.flush();continue;}boolean fresh=receiveSale(id);out.writeUTF("ACK:"+id);out.flush();line((fresh?"RECEBIDA ":"DUPLICADA ")+id);continue;}
+ break;}line("Sessão R03 encerrada");continue;}if(len>64)continue;in.readFully(buf,0,len);String received=new String(buf,0,len,StandardCharsets.UTF_8);if(token.equals(received)){out.writeUTF("TECHCELL-R01-OK");out.flush();line("Teste recebido de "+s.getInetAddress().getHostAddress());}else line("Código incorreto");}catch(IOException e){if(running.get())line("Conexão: "+e.getClass().getSimpleName());}}}catch(Exception e){line("Servidor: "+e);}finally{running.set(false);server=null;}}).start();}
  void stopServer(){running.set(false);try{if(server!=null)server.close();}catch(IOException ignored){}line("Servidor encerrado");}
  long test(String h,String k){if(h.startsWith("[")&&h.endsWith("]"))h=h.substring(1,h.length()-1);byte[] bytes=k.getBytes(StandardCharsets.UTF_8);if(h.isEmpty()||bytes.length==0||bytes.length>64){line("Preencha IP e código.");return -1;}long start=android.os.SystemClock.elapsedRealtime();try(Socket s=new Socket()){s.connect(new InetSocketAddress(h,PORT),5000);s.setSoTimeout(5000);DataOutputStream out=new DataOutputStream(s.getOutputStream());out.writeByte(bytes.length);out.write(bytes);out.flush();String response=new DataInputStream(s.getInputStream()).readUTF();long ms=android.os.SystemClock.elapsedRealtime()-start;boolean ok=response.equals("TECHCELL-R01-OK");line(ok?"SUCESSO "+h+" em "+ms+" ms":"Resposta inválida");return ok?ms:-1;}catch(Exception e){line("FALHA "+h+": "+e.getClass().getSimpleName()+" "+e.getMessage());return -1;}}
 
@@ -89,5 +100,75 @@ public class MainActivity extends Activity {
    stable.set(false);
   }
  }
- @Override protected void onDestroy(){stable.set(false);stopServer();super.onDestroy();}
+
+ void initDatabase(){
+  db=new android.database.sqlite.SQLiteOpenHelper(this,"techcell_lab_r04.db",null,1){
+   public void onCreate(android.database.sqlite.SQLiteDatabase d){
+    d.execSQL("CREATE TABLE outbound(id TEXT PRIMARY KEY, state INTEGER NOT NULL DEFAULT 0)");
+    d.execSQL("CREATE TABLE inbound(id TEXT PRIMARY KEY, received_at INTEGER NOT NULL)");
+   }
+   public void onUpgrade(android.database.sqlite.SQLiteDatabase d,int a,int b){}
+  };
+ }
+ void watchNetwork(){
+  connectivity=(android.net.ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);
+  if(connectivity==null)return;
+  networkCallback=new android.net.ConnectivityManager.NetworkCallback(){
+   public void onAvailable(android.net.Network n){line("REDE DISPONÍVEL: "+n);}
+   public void onLost(android.net.Network n){line("REDE PERDIDA: "+n);}
+   public void onCapabilitiesChanged(android.net.Network n,android.net.NetworkCapabilities c){
+    String type=c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)?"Wi-Fi":c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR)?"Móvel":"Outra";
+    line("REDE ATIVA: "+type+" "+n);
+   }
+  };
+  try{connectivity.registerDefaultNetworkCallback(networkCallback);}catch(Exception e){line("Monitor de rede: "+e);}
+ }
+ boolean receiveSale(String id){
+  android.database.sqlite.SQLiteDatabase d=db.getWritableDatabase();
+  android.content.ContentValues v=new android.content.ContentValues();v.put("id",id);v.put("received_at",System.currentTimeMillis());
+  return d.insertWithOnConflict("inbound",null,v,android.database.sqlite.SQLiteDatabase.CONFLICT_IGNORE)!=-1;
+ }
+ void createSales(){
+  android.database.sqlite.SQLiteDatabase d=db.getWritableDatabase();d.beginTransaction();int count=0;
+  try{for(int i=0;i<100;i++){android.content.ContentValues v=new android.content.ContentValues();v.put("id",java.util.UUID.randomUUID().toString());v.put("state",0);if(d.insert("outbound",null,v)!=-1)count++;}d.setTransactionSuccessful();}
+  finally{d.endTransaction();}
+  line("R04: "+count+" vendas fictícias criadas e gravadas localmente.");queueStatus();
+ }
+ String nextSale(){
+  android.database.Cursor c=db.getReadableDatabase().rawQuery("SELECT id FROM outbound WHERE state=0 ORDER BY rowid LIMIT 1",null);
+  try{return c.moveToFirst()?c.getString(0):null;}finally{c.close();}
+ }
+ void markAck(String id){android.content.ContentValues v=new android.content.ContentValues();v.put("state",1);db.getWritableDatabase().update("outbound",v,"id=?",new String[]{id});}
+ int count(String table,String condition){
+  android.database.Cursor c=db.getReadableDatabase().rawQuery("SELECT COUNT(*) FROM "+table+(condition.isEmpty()?"":" WHERE "+condition),null);
+  try{c.moveToFirst();return c.getInt(0);}finally{c.close();}
+ }
+ void queueStatus(){line("FILA R04: pendentes="+count("outbound","state=0")+"; confirmadas="+count("outbound","state=1")+"; únicas recebidas neste aparelho="+count("inbound",""));}
+ void syncSales(String h,String k){
+  if(h.startsWith("[")&&h.endsWith("]"))h=h.substring(1,h.length()-1);
+  if(h.isEmpty()||k.isEmpty()){line("Preencha IP e código.");syncing.set(false);return;}
+  int attempts=0,acks=0;
+  try{
+   while(syncing.get()){
+    if(nextSale()==null){line("R04: FILA CONCLUÍDA");break;}
+    try(Socket socket=new Socket()){
+     socket.connect(new InetSocketAddress(h,PORT),5000);socket.setSoTimeout(10000);
+     DataInputStream in=new DataInputStream(socket.getInputStream());DataOutputStream out=new DataOutputStream(socket.getOutputStream());
+     out.writeByte(0);out.writeUTF(k);out.flush();
+     if(!"TECHCELL-R03-READY".equals(in.readUTF()))throw new IOException("Autenticação/protocolo inválido");
+     line("R04: sessão conectada");
+     while(syncing.get()){
+      String id=nextSale();if(id==null)break;
+      attempts++;out.writeUTF("SALE:"+id);out.flush();
+      String response=in.readUTF();
+      if(!response.equals("ACK:"+id))throw new IOException("ACK inválido: "+response);
+      markAck(id);acks++;line("ACK "+acks+" ID="+id);
+      Thread.sleep(100);
+     }
+    }catch(Exception e){line("R04: conexão interrompida: "+e.getClass().getSimpleName()+" "+e.getMessage());if(syncing.get())Thread.sleep(3000);}
+   }
+  }catch(InterruptedException e){Thread.currentThread().interrupt();}
+  finally{syncing.set(false);line("R04 RESUMO: tentativas="+attempts+"; ACKs="+acks);queueStatus();}
+ }
+ @Override protected void onDestroy(){stable.set(false);syncing.set(false);if(connectivity!=null&&networkCallback!=null)try{connectivity.unregisterNetworkCallback(networkCallback);}catch(Exception ignored){}stopServer();if(db!=null)db.close();super.onDestroy();}
 }
