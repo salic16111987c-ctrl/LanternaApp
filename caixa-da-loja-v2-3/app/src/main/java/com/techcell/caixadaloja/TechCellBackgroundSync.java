@@ -28,12 +28,10 @@ public final class TechCellBackgroundSync {
             return;
         }
 
-        if (ctx.cloudAtiva && TechCellCloudSync.estaAutenticado(app)) {
-            TechCellCloudAutoSync.garantir(app);
-            TechCellPermissionRealtime.garantir(app);
-        } else {
-            TechCellPermissionRealtime.parar();
-        }
+        // Servidor proprio: usar somente sincronizacao direta Master/Caixa
+        // com SQLite local. Nenhuma tarefa Firebase e iniciada automaticamente.
+        TechCellCloudAutoSync.parar();
+        TechCellPermissionRealtime.parar();
 
         if ("MASTER".equalsIgnoreCase(ctx.papelDispositivo)) {
             try { app.stopService(new Intent(app, TechCellTerminalSyncService.class)); } catch (Throwable ignored) {}
