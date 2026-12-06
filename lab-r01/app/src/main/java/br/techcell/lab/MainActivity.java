@@ -24,6 +24,9 @@ public class MainActivity extends Activity {
  volatile boolean uiReady=false;
  volatile long lastConnectionLog=0;
  volatile String lastConnectionError="";
+ volatile int consecutiveFailures=0;
+ volatile boolean networkAvailable=true;
+ volatile boolean lastQueueEmpty=false;
  android.database.sqlite.SQLiteOpenHelper db;
  android.net.ConnectivityManager connectivity;
  android.net.ConnectivityManager.NetworkCallback networkCallback;
@@ -37,7 +40,7 @@ public class MainActivity extends Activity {
  @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
  initDatabase();prefs=getSharedPreferences("techcell_lab_r05_settings",MODE_PRIVATE);
  ScrollView scroll=new ScrollView(this);layout=new LinearLayout(this);layout.setOrientation(1);layout.setPadding(24,48,24,24);scroll.addView(layout);setContentView(scroll);
- TextView title=new TextView(this);title.setText("TECH CELL LAB R06\nSincronização automática (laboratório)");title.setTextSize(24);layout.addView(title);
+ TextView title=new TextView(this);title.setText("TECH CELL LAB R07\nConexão e fila automática (laboratório)");title.setTextSize(24);layout.addView(title);
  host=new EditText(this);host.setHint("IP do servidor (IPv4 ou IPv6)");host.setSingleLine();layout.addView(host);
  key=new EditText(this);key.setHint("Código de teste do servidor");key.setSingleLine();layout.addView(key);
  host.setText(prefs.getString("host",""));key.setText(prefs.getString("key",""));
@@ -52,7 +55,7 @@ public class MainActivity extends Activity {
  button("TESTE AUTOMÁTICO (10)",()->{String h=host.getText().toString().trim(),k=key.getText().toString().trim();if(!testing.compareAndSet(false,true))return;new Thread(()->{try{long sum=0,min=Long.MAX_VALUE,max=0;int ok=0;for(int j=1;j<=10;j++){line("Tentativa "+j+"/10");long ms=test(h,k);if(ms>=0){ok++;sum+=ms;min=Math.min(min,ms);max=Math.max(max,ms);}Thread.sleep(500);}line("RESUMO: "+ok+" sucessos, "+(10-ok)+" falhas"+(ok>0?"; mínimo "+min+" ms; média "+(sum/ok)+" ms; máximo "+max+" ms":""));}catch(InterruptedException e){Thread.currentThread().interrupt();}finally{testing.set(false);}}).start();});
  button("ESTABILIDADE 10 MIN (IPv6/TCP)",()->{String h=host.getText().toString().trim(),k=key.getText().toString().trim();if(!stable.compareAndSet(false,true)){line("Teste de estabilidade já em andamento.");return;}new Thread(()->stability(h,k)).start();});
  button("PARAR TESTE DE ESTABILIDADE",()->{stable.set(false);line("Parada solicitada.");});
- button("CRIAR 100 VENDAS FICTÍCIAS",()->new Thread(()->createSales()).start());
+ button("CRIAR 100 VENDAS FICTÍCIAS",()->new Thread(()->{createSales();runOnUiThread(()->startAutomaticSync());}).start());
  button("SINCRONIZAR FILA R04",()->{saveSettings();String h=host.getText().toString().trim(),k=key.getText().toString().trim();if(syncing.compareAndSet(false,true))new Thread(()->syncSales(h,k)).start();});
  button("PARAR SINCRONIZAÇÃO",()->{syncing.set(false);line("Pausa solicitada: pendências preservadas.");});
  button("CONSULTAR FILA LOCAL",()->new Thread(()->queueStatus()).start());
@@ -127,8 +130,8 @@ public class MainActivity extends Activity {
   connectivity=(android.net.ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);
   if(connectivity==null)return;
   networkCallback=new android.net.ConnectivityManager.NetworkCallback(){
-   public void onAvailable(android.net.Network n){line("REDE DISPONÍVEL: "+n);if(uiReady)runOnUiThread(()->startAutomaticSync());}
-   public void onLost(android.net.Network n){line("REDE PERDIDA: "+n);}
+   public void onAvailable(android.net.Network n){networkAvailable=true;line("REDE DISPONÍVEL: "+n);if(uiReady)runOnUiThread(()->startAutomaticSync());}
+   public void onLost(android.net.Network n){networkAvailable=false;line("REDE PERDIDA: "+n);}
    public void onCapabilitiesChanged(android.net.Network n,android.net.NetworkCapabilities c){
     String type=c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)?"Wi-Fi":c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR)?"Móvel":"Outra";
     line("REDE ATIVA: "+type+" "+n);
@@ -163,13 +166,13 @@ public class MainActivity extends Activity {
   int attempts=0,acks=0;
   try{
    while(syncing.get()){
-    if(nextSale()==null){line("SINCRONIZAÇÃO EM DIA: fila concluída.");break;}
+    if(nextSale()==null){if(!lastQueueEmpty){line("SINCRONIZAÇÃO EM DIA: fila concluída.");lastQueueEmpty=true;}Thread.sleep(2000);continue;}lastQueueEmpty=false;
     try(Socket socket=new Socket()){
      socket.connect(new InetSocketAddress(h,PORT),5000);socket.setSoTimeout(10000);
      DataInputStream in=new DataInputStream(socket.getInputStream());DataOutputStream out=new DataOutputStream(socket.getOutputStream());
      out.writeByte(0);out.writeUTF(k);out.flush();
      if(!"TECHCELL-R03-READY".equals(in.readUTF()))throw new IOException("Autenticação/protocolo inválido");
-     line("CONECTADO AO MASTER: enviando vendas pendentes.");lastConnectionError="";
+     line("CONECTADO AO MASTER: enviando vendas pendentes.");lastConnectionError="";consecutiveFailures=0;
      while(syncing.get()){
       String id=nextSale();if(id==null)break;
       attempts++;out.writeUTF("SALE:"+id);out.flush();
@@ -178,10 +181,10 @@ public class MainActivity extends Activity {
       markAck(id);acks++;if(acks%25==0)line("SINCRONIZADAS: "+acks+" vendas nesta sessão.");
       Thread.sleep(100);
      }
-    }catch(Exception e){String error=e.getClass().getSimpleName();long now=android.os.SystemClock.elapsedRealtime();if(!error.equals(lastConnectionError)||now-lastConnectionLog>30000){line("AGUARDANDO CONEXÃO: "+error+"; vendas preservadas.");lastConnectionLog=now;lastConnectionError=error;}if(syncing.get())Thread.sleep(5000);}
+    }catch(Exception e){String error=e.getClass().getSimpleName();consecutiveFailures++;long now=android.os.SystemClock.elapsedRealtime();if(!error.equals(lastConnectionError)||now-lastConnectionLog>30000){line("AGUARDANDO CONEXÃO: "+error+"; vendas preservadas.");lastConnectionLog=now;lastConnectionError=error;}if(consecutiveFailures==3)line("DIAGNÓSTICO: Master inacessível pela rede atual. Confira se o servidor está ativo; a operadora pode bloquear conexões diretas.");if(syncing.get())Thread.sleep(Math.min(30000,3000L*consecutiveFailures));}
    }
   }catch(InterruptedException e){Thread.currentThread().interrupt();}
-  finally{syncing.set(false);line("R04 RESUMO: tentativas="+attempts+"; ACKs="+acks);queueStatus();}
+  finally{syncing.set(false);line("R07 RESUMO: tentativas="+attempts+"; ACKs="+acks);queueStatus();}
  }
  @Override protected void onDestroy(){stable.set(false);syncing.set(false);if(connectivity!=null&&networkCallback!=null)try{connectivity.unregisterNetworkCallback(networkCallback);}catch(Exception ignored){}stopServer();if(db!=null)db.close();super.onDestroy();}
 }
