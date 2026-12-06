@@ -21,6 +21,9 @@ public class MainActivity extends Activity {
  final AtomicBoolean testing=new AtomicBoolean(false);
  final AtomicBoolean stable=new AtomicBoolean(false);
  final AtomicBoolean syncing=new AtomicBoolean(false);
+ volatile boolean uiReady=false;
+ volatile long lastConnectionLog=0;
+ volatile String lastConnectionError="";
  android.database.sqlite.SQLiteOpenHelper db;
  android.net.ConnectivityManager connectivity;
  android.net.ConnectivityManager.NetworkCallback networkCallback;
@@ -29,17 +32,19 @@ public class MainActivity extends Activity {
  void saveSettings(){if(prefs!=null&&host!=null&&key!=null){boolean ok=prefs.edit().putString("host",host.getText().toString().trim()).putString("key",key.getText().toString().trim()).commit();line(ok?"CONFIGURAÇÕES GRAVADAS NO APARELHO":"ERRO AO GRAVAR CONFIGURAÇÕES");}}
  @Override protected void onPause(){if(prefs!=null&&host!=null&&key!=null){prefs.edit().putString("host",host.getText().toString().trim()).putString("key",key.getText().toString().trim()).commit();}super.onPause();}
  void remember(EditText field,String name){field.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence x,int st,int count,int after){}public void onTextChanged(CharSequence x,int st,int before,int count){prefs.edit().putString(name,x.toString()).apply();}public void afterTextChanged(android.text.Editable x){} });}
- void line(String s){String entry=new java.text.SimpleDateFormat("HH:mm:ss",Locale.US).format(new Date())+" "+s+"\n"; synchronized(report){report.append(entry);} runOnUiThread(()->log.append(entry));}
+ void line(String s){String entry=new java.text.SimpleDateFormat("HH:mm:ss",Locale.US).format(new Date())+" "+s+"\n"; synchronized(report){report.append(entry);} runOnUiThread(()->{if(log!=null)log.append(entry);});}
  void button(String name,Runnable action){Button b=new Button(this);b.setText(name);layout.addView(b);b.setOnClickListener(v->action.run());}
  @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
- initDatabase();prefs=getSharedPreferences("techcell_lab_r05_settings",MODE_PRIVATE);watchNetwork();
+ initDatabase();prefs=getSharedPreferences("techcell_lab_r05_settings",MODE_PRIVATE);
  ScrollView scroll=new ScrollView(this);layout=new LinearLayout(this);layout.setOrientation(1);layout.setPadding(24,48,24,24);scroll.addView(layout);setContentView(scroll);
- TextView title=new TextView(this);title.setText("TECH CELL LAB R05.1\nDiagnóstico TCP • porta 18765");title.setTextSize(24);layout.addView(title);
+ TextView title=new TextView(this);title.setText("TECH CELL LAB R06\nSincronização automática (laboratório)");title.setTextSize(24);layout.addView(title);
  host=new EditText(this);host.setHint("IP do servidor (IPv4 ou IPv6)");host.setSingleLine();layout.addView(host);
  key=new EditText(this);key.setHint("Código de teste do servidor");key.setSingleLine();layout.addView(key);
  host.setText(prefs.getString("host",""));key.setText(prefs.getString("key",""));
  remember(host,"host");remember(key,"key");
- button("SALVAR IPv6 E CÓDIGO",()->saveSettings());
+ button("CONFIGURAR MASTER NESTE CELULAR",()->{prefs.edit().putString("role","master").apply();syncing.set(false);startServer();line("MODO MASTER: servidor automático ativado.");});
+ button("CONFIGURAR CAIXA NESTE CELULAR",()->{prefs.edit().putString("role","caixa").apply();stopServer();saveSettings();startAutomaticSync();line("MODO CAIXA: sincronização automática ativada.");});
+ button("SALVAR CONEXÃO",()->{saveSettings();startAutomaticSync();});
  button("IDENTIFICAR IPs",()->new Thread(()->addresses()).start());
  button("INICIAR SERVIDOR",()->startServer());
  button("ENCERRAR SERVIDOR",()->stopServer());
@@ -54,7 +59,7 @@ public class MainActivity extends Activity {
  button("SALVAR RELATÓRIO TXT",()->{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.setType("text/plain");i.addCategory(Intent.CATEGORY_OPENABLE);i.putExtra(Intent.EXTRA_TITLE,"TECH_CELL_LAB_R05_"+System.currentTimeMillis()+".txt");startActivityForResult(i,22);});
  button("COPIAR RELATÓRIO COMPLETO",()->{android.content.ClipboardManager cm=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);cm.setPrimaryClip(android.content.ClipData.newPlainText("Relatório",snapshot()));Toast.makeText(this,"Relatório copiado",Toast.LENGTH_SHORT).show();});
  button("COMPARTILHAR RELATÓRIO",()->{try{File f=new File(getCacheDir(),"report.txt");try(FileOutputStream o=new FileOutputStream(f)){o.write(snapshot().getBytes(StandardCharsets.UTF_8));}Intent i=new Intent(Intent.ACTION_SEND);i.setType("text/plain");i.putExtra(Intent.EXTRA_STREAM,android.net.Uri.parse("content://br.techcell.lab.report/report.txt"));i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivity(Intent.createChooser(i,"Relatório R04"));}catch(Exception e){line("Exportação: "+e);}});
- log=new TextView(this);log.setTextIsSelectable(true);layout.addView(log);line("R05.1: campos carregados: IPv6="+(!host.getText().toString().trim().isEmpty()?"PRESENTE":"AUSENTE")+"; código="+(!key.getText().toString().trim().isEmpty()?"PRESENTE":"AUSENTE"));line("Laboratório sem dados comerciais. TCP sem criptografia: somente teste fictício. Mantenha a tela aberta.");new Thread(()->addresses()).start();
+ log=new TextView(this);log.setTextIsSelectable(true);layout.addView(log);uiReady=true;watchNetwork();line("R06: campos carregados: IPv6="+(!host.getText().toString().trim().isEmpty()?"PRESENTE":"AUSENTE")+"; código="+(!key.getText().toString().trim().isEmpty()?"PRESENTE":"AUSENTE"));line("Laboratório sem dados comerciais. TCP sem criptografia: somente teste fictício. Mantenha a tela aberta.");new Thread(()->addresses()).start();String role=prefs.getString("role","");if("master".equals(role)){startServer();line("MASTER: inicialização automática.");}else if("caixa".equals(role)){startAutomaticSync();line("CAIXA: sincronização automática.");}
  }
  String snapshot(){synchronized(report){return report.toString();}}
  @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==22&&result==RESULT_OK&&data!=null){try(OutputStream o=getContentResolver().openOutputStream(data.getData())){o.write(snapshot().getBytes(StandardCharsets.UTF_8));Toast.makeText(this,"Relatório salvo",Toast.LENGTH_SHORT).show();}catch(Exception e){line("Salvar: "+e);}}}
@@ -117,11 +122,12 @@ public class MainActivity extends Activity {
    public void onUpgrade(android.database.sqlite.SQLiteDatabase d,int a,int b){}
   };
  }
+ void startAutomaticSync(){if(!"caixa".equals(prefs.getString("role","")))return;String h=host.getText().toString().trim(),k=key.getText().toString().trim();if(h.isEmpty()||k.isEmpty()){line("CAIXA: falta configurar endereço/código do Master uma vez.");return;}if(syncing.compareAndSet(false,true))new Thread(()->syncSales(h,k)).start();}
  void watchNetwork(){
   connectivity=(android.net.ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);
   if(connectivity==null)return;
   networkCallback=new android.net.ConnectivityManager.NetworkCallback(){
-   public void onAvailable(android.net.Network n){line("REDE DISPONÍVEL: "+n);}
+   public void onAvailable(android.net.Network n){line("REDE DISPONÍVEL: "+n);if(uiReady)runOnUiThread(()->startAutomaticSync());}
    public void onLost(android.net.Network n){line("REDE PERDIDA: "+n);}
    public void onCapabilitiesChanged(android.net.Network n,android.net.NetworkCapabilities c){
     String type=c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)?"Wi-Fi":c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR)?"Móvel":"Outra";
@@ -157,22 +163,22 @@ public class MainActivity extends Activity {
   int attempts=0,acks=0;
   try{
    while(syncing.get()){
-    if(nextSale()==null){line("R04: FILA CONCLUÍDA");break;}
+    if(nextSale()==null){line("SINCRONIZAÇÃO EM DIA: fila concluída.");break;}
     try(Socket socket=new Socket()){
      socket.connect(new InetSocketAddress(h,PORT),5000);socket.setSoTimeout(10000);
      DataInputStream in=new DataInputStream(socket.getInputStream());DataOutputStream out=new DataOutputStream(socket.getOutputStream());
      out.writeByte(0);out.writeUTF(k);out.flush();
      if(!"TECHCELL-R03-READY".equals(in.readUTF()))throw new IOException("Autenticação/protocolo inválido");
-     line("R04: sessão conectada");
+     line("CONECTADO AO MASTER: enviando vendas pendentes.");lastConnectionError="";
      while(syncing.get()){
       String id=nextSale();if(id==null)break;
       attempts++;out.writeUTF("SALE:"+id);out.flush();
       String response=in.readUTF();
       if(!response.equals("ACK:"+id))throw new IOException("ACK inválido: "+response);
-      markAck(id);acks++;line("ACK "+acks+" ID="+id);
+      markAck(id);acks++;if(acks%25==0)line("SINCRONIZADAS: "+acks+" vendas nesta sessão.");
       Thread.sleep(100);
      }
-    }catch(Exception e){line("R04: conexão interrompida: "+e.getClass().getSimpleName()+" "+e.getMessage());if(syncing.get())Thread.sleep(3000);}
+    }catch(Exception e){String error=e.getClass().getSimpleName();long now=android.os.SystemClock.elapsedRealtime();if(!error.equals(lastConnectionError)||now-lastConnectionLog>30000){line("AGUARDANDO CONEXÃO: "+error+"; vendas preservadas.");lastConnectionLog=now;lastConnectionError=error;}if(syncing.get())Thread.sleep(5000);}
    }
   }catch(InterruptedException e){Thread.currentThread().interrupt();}
   finally{syncing.set(false);line("R04 RESUMO: tentativas="+attempts+"; ACKs="+acks);queueStatus();}
