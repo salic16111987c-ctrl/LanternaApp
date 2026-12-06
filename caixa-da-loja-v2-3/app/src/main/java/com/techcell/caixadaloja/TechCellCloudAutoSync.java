@@ -4,7 +4,7 @@ import android.content.Context;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/** Laço leve de sincronização híbrida: LAN continua ativa e a nuvem cobre o remoto. */
+/** Compatibilidade legada: Firebase desativado por padrão no modo servidor próprio. A sincronização LAN é independente deste laço. */
 public final class TechCellCloudAutoSync {
     private static final AtomicBoolean RODANDO = new AtomicBoolean(false);
     private static volatile boolean parar;
@@ -26,7 +26,7 @@ public final class TechCellCloudAutoSync {
                     finally { db.close(); }
                     if (!ctx.configurado) break;
 
-                    if (ctx.cloudAtiva && TechCellCloudSync.estaAutenticado(app)) {
+                    if (ctx.cloudAtiva && app.getSharedPreferences("techcell_servidor_proprio", Context.MODE_PRIVATE).getBoolean("permitir_firebase_legado", false) && TechCellCloudSync.estaAutenticado(app)) {
                         // O proprietário publica/migra o vínculo conta -> empresa.
                         // Isso permite que um aparelho zerado faça o primeiro login
                         // em outra cidade sem nunca ter visto a LAN do Master.
