@@ -109,6 +109,26 @@ public class TechCellHomeActivity extends Activity {
         LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(18),dp(28),dp(18),dp(30));scroll.addView(root);
         TextView brand=text("TECH CELL ACS",29,true);brand.setGravity(Gravity.CENTER);root.addView(brand);
 
+        // R66: o Master recuperado entra primeiro em modo protegido.
+        // Nenhum modulo comercial fica disponivel antes da conferencia
+        // do banco e de uma decisao consciente sobre a sincronizacao.
+        if(TechCellMasterRecovery.emSeguranca(this)){
+            LinearLayout aviso=TechCellUi.card(this);
+            aviso.setLayoutParams(TechCellUi.fullCardParams(this,18));
+            TextView titulo=text("Master reconhecido - recuperação protegida",20,true);
+            titulo.setTextColor(TechCellUi.ORANGE);aviso.addView(titulo);
+            TextView informacao=text(
+                    "O vínculo original foi restaurado após autenticação e um backup do banco local foi preservado. " +
+                    "Para evitar perda de dados, a sincronização automática e as vendas estão suspensas. " +
+                    "Os registros existentes no Firebase não foram apagados nem substituídos. " +
+                    "É necessário comparar o banco local com a nuvem antes de liberar a operação.",
+                    13,false);
+            informacao.setPadding(0,dp(12),0,0);aviso.addView(informacao);
+            root.addView(aviso);
+            setContentView(scroll);
+            return;
+        }
+
         if(modoTeste()){
             TechCellDeveloperTestMode.Estado teste=TechCellDeveloperTestMode.estado(this);
             TechCellAccess.Sessao sessao=TechCellAccess.sessao(this);
