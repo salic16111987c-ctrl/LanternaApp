@@ -10,6 +10,14 @@ public final class TechCellBackgroundSync {
     public static void garantir(Context context) {
         Context app = context.getApplicationContext();
 
+        // R66: apos recuperar a identidade do Master, bloquear qualquer
+        // servico que possa enviar dados locais incompletos para o Firebase
+        // ate conferencia explicita do banco comercial.
+        if (TechCellMasterRecovery.emSeguranca(app)) {
+            parar(app);
+            return;
+        }
+
         // A conta Desenvolvedor é global e não opera o banco de nenhuma loja local.
         // Enquanto esse modo estiver ativo, paramos os serviços de sincronização da loja
         // para manter os dois contextos totalmente separados.
