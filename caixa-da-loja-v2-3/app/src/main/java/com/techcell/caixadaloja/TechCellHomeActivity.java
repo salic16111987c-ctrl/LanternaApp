@@ -301,7 +301,7 @@ public class TechCellHomeActivity extends Activity {
 
             Button baixarFirebase = new Button(this);
             baixarFirebase.setAllCaps(false);
-            baixarFirebase.setText("Baixar cópia do Firebase (R68)");
+            baixarFirebase.setText("Continuar cópia do Firebase (R69)");
             TechCellUi.stylePrimary(this,baixarFirebase);
             LinearLayout.LayoutParams fb = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,dp(58));
@@ -328,10 +328,20 @@ public class TechCellHomeActivity extends Activity {
                     progressoArquivo.setText("Uma cópia já está em andamento.");
                     return;
                 }
+                String cotaBloqueada=TechCellFirebaseArchiveR68.estadoCota(this);
+                if(!cotaBloqueada.isEmpty()){
+                    progressoArquivo.setText(cotaBloqueada+"\n\n"+
+                        TechCellFirebaseArchiveR68.consultarStatus(this));
+                    new AlertDialog.Builder(this).setTitle("Cota do Firebase esgotada")
+                        .setMessage(cotaBloqueada+"\n\nO progresso anterior esta salvo. "+
+                            "Nao desinstale nem limpe os dados.")
+                        .setPositiveButton("OK",null).show();
+                    return;
+                }
                 new AlertDialog.Builder(this)
-                    .setTitle("Copiar dados do Firebase?")
-                    .setMessage("Esta operação poderá baixar mais de 33 mil documentos. " +
-                        "Use Wi-Fi estável, mantenha o aplicativo aberto e preserve espaço livre no aparelho. " +
+                    .setTitle("Continuar cópia protegida?")
+                    .setMessage("A R69 baixa ate 2.000 documentos por etapa, preservando os lotes anteriores. " +
+                        "Use Wi-Fi estável, mantenha o aplicativo aberto e reserve espaço no aparelho. " +
                         "Nada será enviado à nuvem nem inserido no banco comercial. " +
                         "As vendas continuarão bloqueadas até a conferência final.")
                     .setPositiveButton("INICIAR CÓPIA",(dialog,which)->{
@@ -347,7 +357,7 @@ public class TechCellHomeActivity extends Activity {
                                     status->runOnUiThread(()->{
                                         if(!isFinishing())progressoArquivo.setText(status);
                                     }));
-                                sucesso=true;
+                                sucesso=TechCellFirebaseArchiveR68.arquivoCompleto(getApplicationContext());
                             }catch(Throwable e){
                                 Throwable t=e;
                                 while(t.getCause()!=null && t.getCause()!=t)t=t.getCause();
@@ -358,6 +368,7 @@ public class TechCellHomeActivity extends Activity {
                             }
                             final String textoFinal=resultado;
                             final boolean completo=sucesso;
+                            final boolean temErro=resultado.startsWith("Download incompleto:");
                             runOnUiThread(()->{
                                 downloadArquivoR68=false;
                                 getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -365,11 +376,17 @@ public class TechCellHomeActivity extends Activity {
                                 baixarFirebase.setEnabled(true);
                                 progressoArquivo.setText(textoFinal);
                                 new AlertDialog.Builder(this)
-                                    .setTitle(completo?"Arquivo de recuperação preparado":"Cópia interrompida")
+                                    .setTitle(completo?"Arquivo de recuperação completo":
+                                        (temErro?"Download pausado":"Etapa salva"))
                                     .setMessage(completo?
-                                        "A cópia isolada foi concluída. O banco do Caixa permanece intacto. " +
-                                        "Salve uma cópia fora do aplicativo antes de reconstruir os dados comerciais.":
-                                        "O download parcial está preservado. Pode retomar pelo mesmo botão.")
+                                        "Os documentos foram copiados para arquivo isolado. "+
+                                        "Salve a copia fora do aplicativo; vendas ainda bloqueadas.":
+                                        (temErro?
+                                            "O Firebase interrompeu a copia. O progresso foi preservado; "+
+                                            "consulte o aviso de cota antes de tentar novamente.":
+                                            "A R69 salvou mais um lote, sem alterar o Firebase. "+
+                                            "A copia ainda nao terminou. Pode continuar pelo mesmo botao "+
+                                            "quando houver cota disponivel."))
                                     .setPositiveButton("OK",null).show();
                             });
                         },"TechCell-R68-FirebaseArchive").start();
