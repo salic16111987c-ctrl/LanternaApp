@@ -291,6 +291,11 @@ service cloud.firestore {
 
     // Dados isolados por empresa.
     match /techcell_empresas/{empresaId} {
+      // Recuperacao do Master: consulta por owner_uid == request.auth.uid.
+      // Uma consulta ampla continua negada; regras nao filtram resultados.
+      // Nao concede permissao de escrita nem leitura de outras empresas.
+      allow list: if request.auth != null
+                  && resource.data.owner_uid == request.auth.uid;
       allow create: if request.auth != null
                     && request.resource.data.owner_uid == request.auth.uid;
       allow read: if isPlatformAdmin() || isOwner(empresaId) || isActiveMember(empresaId);
