@@ -1,0 +1,58 @@
+name: Build Tech Cell R61 - base R57 original
+
+on:
+  push:
+    branches:
+      - techcell-r57-recuperacao-segura-r61
+    paths:
+      - 'caixa-da-loja-v2-3/**'
+      - '.github/workflows/techcell-r61-recuperacao.yml'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Android platform
+        run: |
+          set +o pipefail
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Prepare app icon
+        working-directory: caixa-da-loja-v2-3
+        run: |
+          mkdir -p app/src/main/res/drawable
+          base64 -d icon.b64 > app/src/main/res/drawable/ic_launcher.png
+
+      - name: Build release APK
+        working-directory: caixa-da-loja-v2-3
+        run: gradle :app:assembleRelease --stacktrace
+
+      - name: Sign preview APK
+        working-directory: caixa-da-loja-v2-3
+        run: |
+          mkdir -p build-output
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign             --ks test-signing.jks             --ks-key-alias techcelltest             --ks-pass pass:android             --key-pass pass:android             --out build-output/TechCell-R61-Original-R57-Firebase.apk             app/build/outputs/apk/release/app-release-unsigned.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs             build-output/TechCell-R61-Original-R57-Firebase.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TechCell-R61-Original-R57-Firebase
+          path: caixa-da-loja-v2-3/build-output/TechCell-R61-Original-R57-Firebase.apk
+          if-no-files-found: error
+          retention-days: 14
