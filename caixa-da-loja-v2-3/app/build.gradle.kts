@@ -10,8 +10,8 @@ android {
         applicationId = "com.techcell.techcellacs.gestao.pdvpreview"
         minSdk = 24
         targetSdk = 35
-        versionCode = 500
-        versionName = "3.0.0-alpha42-r68-arquivo-firebase"
+        versionCode = 501
+        versionName = "3.0.0-alpha42-r69-quota-protegida"
     }
 
     buildTypes {
