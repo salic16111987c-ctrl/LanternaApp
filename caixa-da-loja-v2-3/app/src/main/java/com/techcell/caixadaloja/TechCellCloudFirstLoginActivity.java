@@ -167,6 +167,14 @@ public class TechCellCloudFirstLoginActivity extends Activity {
                 try{
                     GestaoDbHelper.SyncContext ctx=db.getSyncContext();
                     if(!ctx.configurado||ctx.empresaUuid==null||ctx.empresaUuid.trim().isEmpty()){
+                        // R63: jamais misturar cadastros locais preexistentes com
+                        // uma empresa remota durante recuperacao automatica.
+                        if(db.countDadosLocaisParaVinculo()>0){
+                            throw new IllegalStateException(
+                                    "Este aparelho possui dados locais e perdeu o vínculo. " +
+                                    "Por segurança não importamos dados sobre eles. " +
+                                    "Faça um backup da base local antes da recuperação assistida.");
+                        }
                         if(!TechCellCloudFirstLogin.configurarSePossivel(getApplicationContext(),user,db)) throw new IllegalStateException("Não foi possível configurar a empresa neste aparelho.");
                     }
                 }finally{db.close();}
