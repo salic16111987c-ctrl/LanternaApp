@@ -274,7 +274,10 @@ public final class TechCellAccess {
     public static boolean podeFornecedores(Context c) { return temPermissao(c, TechCellPermissions.FORNECEDORES); }
     public static boolean podeHistorico(Context c) { return temPermissao(c, TechCellPermissions.HISTORICO); }
     public static boolean podeResumoFinanceiro(Context c) { return temPermissao(c, TechCellPermissions.LUCRO_CUSTO); }
-    public static boolean podeAdministrar(Context c) { return perfilAtual(c) == Perfil.MASTER; }
+    public static boolean podeAdministrar(Context c) {
+        Sessao sessao = sessao(c);
+        return sessao.valida && sessao.perfil == Perfil.MASTER;
+    }
 
     public static String perfilExibicao(Perfil p) {
         if (p == Perfil.MASTER) return "Master";
