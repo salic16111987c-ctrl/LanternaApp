@@ -45,6 +45,14 @@ public final class TechCellMasterRecovery {
 
     private TechCellMasterRecovery() {}
 
+    /** Mantem servicos de escrita suspensos ate reconciliar os dados. */
+    public static boolean emSeguranca(Context context) {
+        return context.getApplicationContext()
+                .getSharedPreferences("techcell_master_recovery_r66", Context.MODE_PRIVATE)
+                .getBoolean("bloquear_sincronizacao", false);
+    }
+
+
     public static Diagnostico consultar(Context context) throws Exception {
         Context app = context.getApplicationContext();
         FirebaseUser usuario = TechCellCloudSync.auth(app).getCurrentUser();
@@ -128,6 +136,15 @@ public final class TechCellMasterRecovery {
 
             // Backup do banco completo, incluindo vendas, antes de alterar sync_context.
             File backup = fazerBackupInterno(app);
+
+            // Falhar fechado: mesmo se ocorrer interrupcao antes de concluir o
+            // vinculo, o app nao podera enviar um banco incompleto a nuvem.
+            boolean salvo = app.getSharedPreferences("techcell_master_recovery_r66", Context.MODE_PRIVATE)
+                    .edit().putBoolean("bloquear_sincronizacao", true)
+                    .putString("backup", backup.getAbsolutePath())
+                    .commit();
+            if (!salvo) throw new IllegalStateException(
+                    "Nao foi possivel registrar protecao de sincronizacao. Nenhuma configuracao foi alterada.");
 
             GestaoDbHelper helper = new GestaoDbHelper(app);
             try {
