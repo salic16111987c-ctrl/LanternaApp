@@ -20,6 +20,7 @@ import com.google.firebase.auth.FirebaseUser;
 
 public class TechCellUserLoginActivity extends Activity {
     private static final int REQ_DEV=702;
+    private static final int REQ_RECUPERAR=703;
     private boolean ocupado;
     private long tentativaLogin;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -42,6 +43,7 @@ public class TechCellUserLoginActivity extends Activity {
     @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
         super.onActivityResult(requestCode,resultCode,data);
         if(requestCode==REQ_DEV && resultCode==RESULT_OK){setResult(RESULT_OK);finish();}
+        if(requestCode==REQ_RECUPERAR && resultCode==RESULT_OK){setResult(RESULT_OK);finish();}
     }
 
     private void render(){
@@ -65,6 +67,21 @@ public class TechCellUserLoginActivity extends Activity {
         LinearLayout.LayoutParams ep=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,dp(52));ep.setMargins(0,dp(12),0,0);card.addView(entrar,ep);
 
         statusLogin=txt("Aguardando login.",12,true);statusLogin.setTextColor(TechCellUi.MUTED);statusLogin.setPadding(0,dp(10),0,0);card.addView(statusLogin);root.addView(card);
+
+        // Recuperacao oficial da R57 para aparelho cujo vinculo se perdeu.
+        // Nenhum banco e apagado: exige login Firebase e autorizacao do Master.
+        LinearLayout recuperacao=TechCellUi.card(this);
+        recuperacao.setLayoutParams(TechCellUi.fullCardParams(this,10));
+        recuperacao.addView(txt("Aparelho sem vinculo com a empresa?",13,true));
+        TextView aviso=txt("Se esta instalacao perdeu a configuracao, recupere pela conta Firebase existente. Nao crie outra empresa e nao limpe dados.",11,false);
+        aviso.setTextColor(TechCellUi.MUTED);
+        recuperacao.addView(aviso);
+        Button recuperar=botao("Recuperar acesso pelo Firebase");
+        TechCellUi.styleSecondary(this,recuperar);
+        recuperar.setOnClickListener(v->startActivityForResult(
+                new Intent(this,TechCellCloudFirstLoginActivity.class),REQ_RECUPERAR));
+        recuperacao.addView(recuperar,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,dp(48)));
+        root.addView(recuperacao);
 
         LinearLayout dev=TechCellUi.card(this);dev.setLayoutParams(TechCellUi.fullCardParams(this,10));
         TextView dt=txt("Você é o Desenvolvedor da plataforma?",13,true);dev.addView(dt);
