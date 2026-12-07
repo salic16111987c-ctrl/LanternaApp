@@ -254,10 +254,9 @@ public final class TechCellAccess {
                 READ_TIMEOUT_SECONDS, TimeUnit.SECONDS);
         if (!dispositivo.exists() ||
                 !"MASTER".equalsIgnoreCase(texto(dispositivo.get("papel")))) {
-            throw new IllegalStateException(
-                "A conta foi reconhecida como proprietária, mas o Firebase não confirmou " +
-                "este mesmo celular como o Master original. Nenhum vínculo foi alterado. " +
-                "Preserve os dados locais para recuperação assistida.");
+            throw new TechCellMasterRecovery.MasterDiferenteException(
+                "A conta é proprietária, mas o identificador local não corresponde " +
+                "ao Master da nuvem. A recuperação exige sua confirmação e backup prévio.");
         }
 
         String filialEmpresa = texto(empresa.get("filial_uuid"));
@@ -298,7 +297,7 @@ public final class TechCellAccess {
      * Ordem: UUID guardado neste celular; indice privado do UID; consulta legada.
      * Nenhum destes passos cria empresa, altera dados nem concede acesso.
      */
-    private static DocumentSnapshot localizarEmpresaDoProprietario(
+    static DocumentSnapshot localizarEmpresaDoProprietario(
             Context app, FirebaseUser user, GestaoDbHelper.SyncContext ctx) throws Exception {
         String uid = user.getUid();
         String idLocal = texto(ctx.empresaUuid);
