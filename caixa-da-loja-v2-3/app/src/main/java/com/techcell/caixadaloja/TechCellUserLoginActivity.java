@@ -72,8 +72,8 @@ public class TechCellUserLoginActivity extends Activity {
         // Nenhum banco e apagado: exige login Firebase e autorizacao do Master.
         LinearLayout recuperacao=TechCellUi.card(this);
         recuperacao.setLayoutParams(TechCellUi.fullCardParams(this,10));
-        recuperacao.addView(txt("Aparelho sem vinculo com a empresa?",13,true));
-        TextView aviso=txt("Se esta instalacao perdeu a configuracao, recupere pela conta Firebase existente. Nao crie outra empresa e nao limpe dados.",11,false);
+        recuperacao.addView(txt("Atenção: acesso para Caixa remoto",13,true));
+        TextView aviso=txt("Se este celular era o Master, entre com seu e-mail e senha no campo acima. Não use a recuperação de Caixa remoto e não crie outra empresa.",11,false);
         aviso.setTextColor(TechCellUi.MUTED);
         recuperacao.addView(aviso);
         Button recuperar=botao("Recuperar acesso pelo Firebase");
@@ -146,11 +146,9 @@ public class TechCellUserLoginActivity extends Activity {
         if(ocupado)return;
         if(email.isEmpty()||senha.isEmpty()){Toast.makeText(this,"Informe e-mail e senha.",Toast.LENGTH_LONG).show();return;}
 
-        String preparo=problemaPreparacao();
-        if(!preparo.isEmpty()){
-            if(statusLogin!=null){statusLogin.setText("Configuração necessária antes do login.");statusLogin.setTextColor(TechCellUi.ORANGE);}
-            mostrarErro("Configure este aparelho primeiro",preparo);return;
-        }
+        // R64: primeiro autenticar e verificar no servidor Firebase.
+        // A ausencia de configuracao local nao significa ausencia de empresa.
+        // A recuperacao segura do Master acontece APOS confirmar a conta.
 
         final long tentativa=++tentativaLogin;
         ocupado=true;entrar.setEnabled(false);entrar.setText("Entrando…");
