@@ -172,7 +172,9 @@ public final class TechCellOfflinePreviewR70 {
                                           String tabela,GestaoDbHelper.SyncContext ctx,
                                           Relatorio r,Progresso progresso) throws Exception {
         Set<String> colunas=colunas(destino,tabela);
+        Set<String> obrigatorios=obrigatorios(destino,tabela);
         Set<String> colItem="vendas".equals(tabela)?colunas(destino,"venda_itens"):null;
+        Set<String> obrigatoriosItem="vendas".equals(tabela)?obrigatorios(destino,"venda_itens"):null;
         long n=0;
         destino.beginTransaction();
         try(Cursor c=fonte.rawQuery(
@@ -189,7 +191,7 @@ public final class TechCellOfflinePreviewR70 {
                 if(colunas.contains("sync_status"))values.put("sync_status","CLOUD_SYNCED");
                 if(colunas.contains("sync_updated_at"))
                     values.put("sync_updated_at",System.currentTimeMillis());
-                validarObrigatorios(destino,tabela,values,uuid);
+                validarObrigatorios(obrigatorios,tabela,values,uuid);
                 long id=destino.insertOrThrow(tabela,null,values);
 
                 if("vendas".equals(tabela)) {
@@ -215,7 +217,7 @@ public final class TechCellOfflinePreviewR70 {
                         if(colItem.contains("sync_status"))v.put("sync_status","CLOUD_SYNCED");
                         if(colItem.contains("sync_updated_at"))
                             v.put("sync_updated_at",System.currentTimeMillis());
-                        validarObrigatorios(destino,"venda_itens",v,uuid);
+                        validarObrigatorios(obrigatoriosItem,"venda_itens",v,uuid);
                         destino.insertOrThrow("venda_itens",null,v);
                         r.itens++;
                     }
@@ -272,19 +274,27 @@ public final class TechCellOfflinePreviewR70 {
         }
     }
 
-    private static void validarObrigatorios(SQLiteDatabase db,String tabela,ContentValues v,
-                                             String uuid) {
+    private static Set<String> obrigatorios(SQLiteDatabase db,String tabela) {
+        Set<String> out=new HashSet<>();
         try(Cursor c=db.rawQuery("PRAGMA table_info("+tabela+")",null)){
             while(c.moveToNext()){
                 String nome=c.getString(c.getColumnIndexOrThrow("name"));
-                int obrig=c.getInt(c.getColumnIndexOrThrow("notnull"));
-                int def=c.getColumnIndexOrThrow("dflt_value");
-                if("id".equals(nome) || obrig!=1 || !c.isNull(def))continue;
-                if(!v.containsKey(nome) || v.get(nome)==null)
-                    throw new IllegalStateException(
-                        "Campo obrigatorio ausente em "+tabela+" ("+nome+
-                        "); registro "+resumo(uuid)+". Arquivo original preservado.");
+                int notNull=c.getInt(c.getColumnIndexOrThrow("notnull"));
+                int defaultIdx=c.getColumnIndexOrThrow("dflt_value");
+                if(!"id".equals(nome) && notNull==1 && c.isNull(defaultIdx))
+                    out.add(nome);
             }
+        }
+        return out;
+    }
+
+    private static void validarObrigatorios(Set<String> campos,String tabela,ContentValues v,
+                                             String uuid) {
+        for(String nome:campos){
+            if(!v.containsKey(nome) || v.get(nome)==null)
+                throw new IllegalStateException(
+                    "Campo obrigatorio ausente em "+tabela+" ("+nome+
+                    "); registro "+resumo(uuid)+". Arquivo original preservado.");
         }
     }
 
