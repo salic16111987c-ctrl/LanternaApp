@@ -10,6 +10,7 @@ import java.io.FileInputStream;
 import java.io.OutputStream;
 import android.os.Bundle;
 import android.view.Gravity;
+import android.view.WindowManager;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -24,7 +25,9 @@ public class TechCellHomeActivity extends Activity {
     private static final int REQ_LOGIN=701;
     private static final int REQ_DEVELOPER=702;
     private static final int REQ_EXPORTAR_BACKUP=709;
+    private static final int REQ_EXPORTAR_FIREBASE=710;
     private boolean auditoriaRodando;
+    private boolean downloadArquivoR68;
     private int dp(int v){return TechCellUi.dp(this,v);}
     private TextView text(String v,int s,boolean b){TextView t=new TextView(this);t.setText(v);t.setTextSize(s);t.setTextColor(TechCellUi.TEXT);if(b)t.setTypeface(null,android.graphics.Typeface.BOLD);return t;}
     private LinearLayout modulo(String icon,String titulo,String detalhe,boolean destaque){
@@ -47,6 +50,9 @@ public class TechCellHomeActivity extends Activity {
         if(requestCode==REQ_LOGIN||requestCode==REQ_DEVELOPER){abrindoLogin=false;abrirOuRenderizar();}
         if(requestCode==REQ_EXPORTAR_BACKUP && resultCode==RESULT_OK && data!=null && data.getData()!=null){
             exportarBackupEscolhido(data.getData());
+        }
+        if(requestCode==REQ_EXPORTAR_FIREBASE && resultCode==RESULT_OK && data!=null && data.getData()!=null){
+            exportarCopiaFirebase(data.getData());
         }
     }
 
@@ -75,6 +81,49 @@ public class TechCellHomeActivity extends Activity {
         abrindoLogin=false;render();
         verificarDesenvolvedor();
         if(TechCellAccess.controleAtivo(this)&&TechCellAccess.podeAdministrar(this))verificarAprovacoes();
+    }
+
+    private void solicitarExportacaoFirebase(){
+        if(downloadArquivoR68 || TechCellFirebaseArchiveR68.emAndamento()) {
+            new AlertDialog.Builder(this).setTitle("Cópia em andamento")
+                .setMessage("Conclua o download antes de exportar.")
+                .setPositiveButton("OK",null).show();
+            return;
+        }
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/octet-stream");
+        intent.putExtra(Intent.EXTRA_TITLE,
+                "TECHCELL_FIREBASE_COPIA_R68.sqlite");
+        startActivityForResult(intent,REQ_EXPORTAR_FIREBASE);
+    }
+
+    private void exportarCopiaFirebase(Uri destino){
+        new Thread(()->{
+            String erro = null;
+            try {
+                File original = TechCellFirebaseArchiveR68.prepararExportacao(
+                        getApplicationContext());
+                try(FileInputStream in=new FileInputStream(original);
+                    OutputStream out=getContentResolver().openOutputStream(destino,"w")){
+                    if(out==null)throw new IllegalStateException("Destino não gravável.");
+                    byte[] buf=new byte[65536];int n;
+                    while((n=in.read(buf))!=-1)out.write(buf,0,n);
+                    out.flush();
+                }
+            }catch(Exception e){erro=e.getMessage();}
+            final String erroFinal=erro;
+            runOnUiThread(()->{
+                if(isFinishing())return;
+                new AlertDialog.Builder(this)
+                    .setTitle(erroFinal==null?"Arquivo da nuvem salvo":"Exportação incompleta")
+                    .setMessage(erroFinal==null?
+                        "Cópia isolada salva fora do aplicativo. Contém dados comerciais privados: " +
+                        "mantenha o arquivo em local seguro. O banco original continua protegido.":
+                        erroFinal)
+                    .setPositiveButton("OK",null).show();
+            });
+        },"TechCell-R68-ExportarArquivo").start();
     }
 
     private void solicitarExportacaoBackup(){
@@ -238,6 +287,96 @@ public class TechCellHomeActivity extends Activity {
                 },"TechCell-R67-AuditoriaLeitura").start();
             });
             exportar.setOnClickListener(v->solicitarExportacaoBackup());
+
+            TextView separador = text("RECUPERAR DADOS DO FIREBASE",15,true);
+            separador.setPadding(0,dp(22),0,dp(6));
+            aviso.addView(separador);
+            TextView detalhes = text(
+                "Primeiro será criada uma cópia isolada dos documentos da nuvem. " +
+                "Produtos, vendas com itens, clientes, fornecedores, usuários e dados do caixa " +
+                "serão baixados por partes. O banco comercial não será modificado. " +
+                "Se a conexão cair, a próxima tentativa retoma o download.",
+                12,false);
+            aviso.addView(detalhes);
+
+            Button baixarFirebase = new Button(this);
+            baixarFirebase.setAllCaps(false);
+            baixarFirebase.setText("Baixar cópia do Firebase (R68)");
+            TechCellUi.stylePrimary(this,baixarFirebase);
+            LinearLayout.LayoutParams fb = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,dp(58));
+            fb.setMargins(0,dp(12),0,0);
+            aviso.addView(baixarFirebase,fb);
+
+            Button exportarFirebase = new Button(this);
+            exportarFirebase.setAllCaps(false);
+            exportarFirebase.setText("Salvar cópia recuperada fora do aplicativo");
+            TechCellUi.styleSecondary(this,exportarFirebase);
+            LinearLayout.LayoutParams eb = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,dp(58));
+            eb.setMargins(0,dp(8),0,0);
+            aviso.addView(exportarFirebase,eb);
+
+            TextView progressoArquivo = text(TechCellFirebaseArchiveR68.consultarStatus(this),
+                    12,false);
+            progressoArquivo.setTextIsSelectable(true);
+            progressoArquivo.setPadding(0,dp(18),0,dp(8));
+            aviso.addView(progressoArquivo);
+
+            baixarFirebase.setOnClickListener(v->{
+                if(downloadArquivoR68 || TechCellFirebaseArchiveR68.emAndamento()){
+                    progressoArquivo.setText("Uma cópia já está em andamento.");
+                    return;
+                }
+                new AlertDialog.Builder(this)
+                    .setTitle("Copiar dados do Firebase?")
+                    .setMessage("Esta operação poderá baixar mais de 33 mil documentos. " +
+                        "Use Wi-Fi estável, mantenha o aplicativo aberto e preserve espaço livre no aparelho. " +
+                        "Nada será enviado à nuvem nem inserido no banco comercial. " +
+                        "As vendas continuarão bloqueadas até a conferência final.")
+                    .setPositiveButton("INICIAR CÓPIA",(dialog,which)->{
+                        downloadArquivoR68=true;
+                        baixarFirebase.setEnabled(false);
+                        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                        progressoArquivo.setText("Preparando arquivo de recuperação protegido...");
+                        new Thread(()->{
+                            String resultado;
+                            boolean sucesso=false;
+                            try{
+                                resultado=TechCellFirebaseArchiveR68.executar(getApplicationContext(),
+                                    status->runOnUiThread(()->{
+                                        if(!isFinishing())progressoArquivo.setText(status);
+                                    }));
+                                sucesso=true;
+                            }catch(Throwable e){
+                                Throwable t=e;
+                                while(t.getCause()!=null && t.getCause()!=t)t=t.getCause();
+                                resultado="Download incompleto: "+
+                                    (t.getMessage()==null?t.getClass().getSimpleName():t.getMessage())+
+                                    "\\nOs dados da nuvem e o banco comercial NÃO foram modificados. " +
+                                    "O progresso salvo poderá ser retomado.";
+                            }
+                            final String textoFinal=resultado;
+                            final boolean completo=sucesso;
+                            runOnUiThread(()->{
+                                downloadArquivoR68=false;
+                                getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                                if(isFinishing())return;
+                                baixarFirebase.setEnabled(true);
+                                progressoArquivo.setText(textoFinal);
+                                new AlertDialog.Builder(this)
+                                    .setTitle(completo?"Arquivo de recuperação preparado":"Cópia interrompida")
+                                    .setMessage(completo?
+                                        "A cópia isolada foi concluída. O banco do Caixa permanece intacto. " +
+                                        "Salve uma cópia fora do aplicativo antes de reconstruir os dados comerciais.":
+                                        "O download parcial está preservado. Pode retomar pelo mesmo botão.")
+                                    .setPositiveButton("OK",null).show();
+                            });
+                        },"TechCell-R68-FirebaseArchive").start();
+                    })
+                    .setNegativeButton("Cancelar",null).show();
+            });
+            exportarFirebase.setOnClickListener(v->solicitarExportacaoFirebase());
 
             root.addView(aviso);
             setContentView(scroll);
