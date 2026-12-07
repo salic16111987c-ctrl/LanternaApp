@@ -114,6 +114,14 @@ public final class TechCellAccess {
             ctx = db.getSyncContext();
 
             if (!ctx.configurado || ctx.empresaUuid == null || ctx.empresaUuid.trim().isEmpty()) {
+                // R63: nao vincular automaticamente a outra empresa se a instalacao
+                // possui vendas/cadastros locais sem empresa reconhecida.
+                if (db.countDadosLocaisParaVinculo() > 0) {
+                    throw new IllegalStateException(
+                        "Esta instalacao possui dados locais, mas perdeu o vinculo com a empresa. " +
+                        "Por seguranca nao faremos vinculacao ou carga automatica. " +
+                        "Preserve o banco local e recupere o vinculo apos backup.");
+                }
                 boolean configurou = false;
                 Throwable erroIndice = null;
                 try { configurou = TechCellCloudFirstLogin.configurarSePossivel(app, user, db); }
