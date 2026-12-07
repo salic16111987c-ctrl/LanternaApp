@@ -55,6 +55,12 @@ public final class TechCellCloudRealtimeSync {
         synchronized (LOCK) {
             Resultado out = new Resultado();
             Context app = context.getApplicationContext();
+            // R66: operacoes manuais tambem nao podem sobrescrever a nuvem
+            // enquanto o Master recuperado aguarda conferencia dos dados.
+            if (TechCellMasterRecovery.emSeguranca(app)) {
+                out.erro = "Recuperacao do Master em andamento. Sincronizacao de escrita bloqueada para proteger o Firebase.";
+                return out;
+            }
             GestaoDbHelper helper = new GestaoDbHelper(app);
             try {
                 GestaoDbHelper.SyncContext ctx = helper.getSyncContext();
