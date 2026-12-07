@@ -10,8 +10,8 @@ android {
         applicationId = "com.techcell.techcellacs.gestao.pdvpreview"
         minSdk = 24
         targetSdk = 35
-        versionCode = 497
-        versionName = "3.0.0-alpha42-r65-master-leitura-direta"
+        versionCode = 498
+        versionName = "3.0.0-alpha42-r66-recuperacao-master-protegida"
     }
 
     buildTypes {
