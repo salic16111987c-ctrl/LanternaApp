@@ -55,19 +55,55 @@ public final class TechCellFirebaseArchiveR68 {
     // Cada acionamento tem teto; o aparelho Caixa tambem consome a mesma cota.
     // Nao e uma garantia de quota: o uso dos outros dispositivos continua contando.
     private static final int MAX_DOCUMENTOS_POR_ETAPA = 2000;
+    // Limite CONSERVADOR deste aplicativo; nao garante cota dos outros aparelhos.
+    private static final int MAX_DOCUMENTOS_POR_DIA = 8000;
     private static final String PREF_QUOTA = "techcell_firebase_archive_quota_r69";
 
     private static final class Orçamento {
-        int restantes = MAX_DOCUMENTOS_POR_ETAPA;
+        int restantes;
         int recuperados = 0;
         boolean limiteAtingido = false;
+        Orçamento(Context app) {
+            restantes=Math.max(0,Math.min(MAX_DOCUMENTOS_POR_ETAPA,
+                MAX_DOCUMENTOS_POR_DIA - leiturasNoDia(app)));
+        }
     }
+
+    private static String diaPacifico() {
+        return new SimpleDateFormat("yyyy-MM-dd",Locale.ROOT)
+            {{setTimeZone(TimeZone.getTimeZone("America/Los_Angeles"));}}
+            .format(new Date());
+    }
+
+    private static int leiturasNoDia(Context context) {
+        SharedPreferences p=context.getApplicationContext()
+                .getSharedPreferences(PREF_QUOTA,Context.MODE_PRIVATE);
+        String dia=diaPacifico();
+        return dia.equals(p.getString("dia_leitura","")) ?
+            Math.max(0,p.getInt("documentos_hoje",0)) : 0;
+    }
+
+    private static void contabilizarLeitura(Context context,int n) {
+        if(n<=0)return;
+        int atual=leiturasNoDia(context);
+        context.getApplicationContext().getSharedPreferences(PREF_QUOTA,Context.MODE_PRIVATE)
+            .edit().putString("dia_leitura",diaPacifico())
+            .putInt("documentos_hoje",atual+n).commit();
+    }
+
 
     /** Proibe repetir consulta apos um erro de cota ate a proxima renovacao estimada. */
     public static String estadoCota(Context context) {
         long ate = context.getApplicationContext().getSharedPreferences(PREF_QUOTA,Context.MODE_PRIVATE)
                 .getLong("bloqueado_ate",0L);
-        if (ate <= System.currentTimeMillis()) return "";
+        if (ate <= System.currentTimeMillis()) {
+            if(leiturasNoDia(context)>=MAX_DOCUMENTOS_POR_DIA)
+                return "Limite de seguranca da recuperacao atingido: "+
+                        MAX_DOCUMENTOS_POR_DIA+" documentos baixados neste dia. "+
+                        "Retome apos a renovacao diaria do horario do Pacifico. "+
+                        "O Caixa continua usando o mesmo Firebase.";
+            return "";
+        }
         return "O Firestore informou cota excedida. Novas leituras suspensas ate aproximadamente " +
                 new SimpleDateFormat("dd/MM/yyyy HH:mm",new Locale("pt","BR"))
                         .format(new Date(ate)) +
@@ -177,11 +213,11 @@ public final class TechCellFirebaseArchiveR68 {
             criarEstrutura(stage);
             verificarVinculo(stage, empresaId, user.getUid());
             salvarDocumentoEmpresa(stage, principal);
-            Orçamento limite = new Orçamento();
+            Orçamento limite = new Orçamento(app);
             for (String colecao : COLECOES) {
                 if (Thread.currentThread().isInterrupted())
                     throw new InterruptedException("Copia interrompida. Progresso anterior preservado.");
-                importarColecao(stage, empresa, colecao, progresso, limite);
+                importarColecao(stage, empresa, colecao, progresso, limite, app);
                 if (limite.limiteAtingido) {
                     informar(progresso,"Etapa concluida: "+limite.recuperados+
                             " documentos nesta tentativa. Retome pelo mesmo botao com cota disponivel.");
@@ -324,7 +360,7 @@ public final class TechCellFirebaseArchiveR68 {
     }
 
     private static int importarColecao(SQLiteDatabase stage, DocumentReference empresa,
-                                      String nome, Progresso progresso, Orçamento limite) throws Exception {
+                                      String nome, Progresso progresso, Orçamento limite, Context app) throws Exception {
         if(limite.restantes<=0) {
             limite.limiteAtingido=true;
             return (int)Math.min(contar(stage,nome),Integer.MAX_VALUE);
@@ -365,6 +401,8 @@ public final class TechCellFirebaseArchiveR68 {
             if (cursor != null && !cursor.isEmpty())
                 query = query.startAfter(cursor);
             QuerySnapshot pagina = Tasks.await(query.get(Source.SERVER),TIMEOUT,TimeUnit.SECONDS);
+            // Conta documentos efetivamente lidos, mesmo se a gravacao local falhar.
+            contabilizarLeitura(app,pagina.size());
 
             String ultimo = cursor;
             stage.beginTransaction();
