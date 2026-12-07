@@ -183,10 +183,17 @@ public class TechCellUserLoginActivity extends Activity {
                         Toast.makeText(this,"Bem-vindo • "+TechCellAccess.perfilExibicao(s.perfil),Toast.LENGTH_SHORT).show();setResult(RESULT_OK);finish();
                     });
                 }catch(Throwable e){
-                    TechCellAccess.encerrar(getApplicationContext());
+                    boolean precisaRecuperar = e instanceof TechCellMasterRecovery.MasterDiferenteException;
+                    // R66: manter a autenticacao de proprietario somente para
+                    // inspecao e recuperacao EXPLICITA do dispositivo Master.
+                    if(!precisaRecuperar) TechCellAccess.encerrar(getApplicationContext());
                     runOnUiThread(()->{
                         if(tentativa!=tentativaLogin)return;
                         tentativaLogin++;ocupado=false;entrar.setEnabled(true);entrar.setText("Entrar");
+                        if(precisaRecuperar){
+                            mostrarRecuperacaoMasterConfirmada();
+                            return;
+                        }
                         String m=TechCellCloudUsers.mensagem(e);
                         if(statusLogin!=null){statusLogin.setText("Acesso não autorizado: "+m);statusLogin.setTextColor(TechCellUi.RED);}
                         mostrarErro("Acesso não autorizado",m);
@@ -194,6 +201,83 @@ public class TechCellUserLoginActivity extends Activity {
                 }
             },"TechCell-Access-Login").start();
         });
+    }
+
+    private void mostrarRecuperacaoMasterConfirmada(){
+        if(statusLogin!=null){
+            statusLogin.setText("Conta proprietária reconhecida. Conferindo Master na nuvem…");
+            statusLogin.setTextColor(TechCellUi.BLUE);
+        }
+        new Thread(()->{
+            try{
+                TechCellMasterRecovery.Diagnostico d =
+                        TechCellMasterRecovery.consultar(getApplicationContext());
+                runOnUiThread(()->{
+                    if(isFinishing())return;
+                    String master = d.masterAntigoId;
+                    String mostrado = master.length()>8 ? master.substring(0,8)+"…" : master;
+                    new AlertDialog.Builder(this)
+                        .setTitle("Recuperar Master já cadastrado")
+                        .setMessage("O Firebase reconheceu esta conta como proprietária e encontrou UM Master existente.\\n\\n" +
+                            "Identificação do Master: "+mostrado+"\\n" +
+                            "Registros comerciais no banco local: "+d.registrosLocais+"\\n\\n" +
+                            "Confirme somente se este celular era realmente o Master original " +
+                            "e não existe outro Master operando ao mesmo tempo.\\n\\n" +
+                            "O aplicativo fará um backup do banco antes de recuperar o vínculo. " +
+                            "Não será criada outra empresa nem alterado o Firebase.")
+                        .setPositiveButton("Confirmar recuperação",(dialog,which)->executarRecuperacaoMaster(d))
+                        .setNegativeButton("Cancelar",null)
+                        .setCancelable(false).show();
+                });
+            }catch(Throwable erro){
+                runOnUiThread(()->{
+                    if(statusLogin!=null){
+                        statusLogin.setText("Recuperação bloqueada para proteger os dados.");
+                        statusLogin.setTextColor(TechCellUi.RED);
+                    }
+                    mostrarErro("Master não recuperado",TechCellCloudUsers.mensagem(erro));
+                });
+            }
+        },"TechCell-R66-ConsultarMaster").start();
+    }
+
+    private void executarRecuperacaoMaster(TechCellMasterRecovery.Diagnostico d){
+        if(ocupado)return;
+        ocupado=true;
+        if(statusLogin!=null){
+            statusLogin.setText("Fazendo backup e restaurando identificação do Master…");
+            statusLogin.setTextColor(TechCellUi.BLUE);
+        }
+        new Thread(()->{
+            try{
+                String backup=TechCellMasterRecovery.confirmar(getApplicationContext(),d);
+                TechCellAccess.Sessao sessao=TechCellAccess.atualizarDaNuvem(getApplicationContext());
+                TechCellBackgroundSync.garantir(getApplicationContext());
+                runOnUiThread(()->{
+                    ocupado=false;
+                    if(isFinishing())return;
+                    Toast.makeText(this,"Master identificado: "+TechCellAccess.perfilExibicao(sessao.perfil),Toast.LENGTH_LONG).show();
+                    new AlertDialog.Builder(this)
+                        .setTitle("Identificação do Master recuperada")
+                        .setMessage("A empresa existente foi vinculada sem importar nem apagar dados.\\n\\n" +
+                            "O backup local anterior foi preservado no aplicativo.\\n\\n" +
+                            "Confira os produtos, vendas e dados da nuvem antes de operar comercialmente.")
+                        .setPositiveButton("Continuar",(dialog,which)->{
+                            setResult(RESULT_OK);
+                            finish();
+                        }).setCancelable(false).show();
+                });
+            }catch(Throwable erro){
+                runOnUiThread(()->{
+                    ocupado=false;
+                    if(statusLogin!=null){
+                        statusLogin.setText("Recuperação incompleta. Verifique a mensagem.");
+                        statusLogin.setTextColor(TechCellUi.RED);
+                    }
+                    mostrarErro("Falha na recuperação do Master",TechCellCloudUsers.mensagem(erro));
+                });
+            }
+        },"TechCell-R66-ConfirmarMaster").start();
     }
 
     @Override public void onBackPressed(){
