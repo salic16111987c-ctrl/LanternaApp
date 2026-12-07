@@ -114,26 +114,30 @@ public final class TechCellAccess {
             ctx = db.getSyncContext();
 
             if (!ctx.configurado || ctx.empresaUuid == null || ctx.empresaUuid.trim().isEmpty()) {
-                // R63: nao vincular automaticamente a outra empresa se a instalacao
-                // possui vendas/cadastros locais sem empresa reconhecida.
-                if (db.countDadosLocaisParaVinculo() > 0) {
-                    throw new IllegalStateException(
-                        "Esta instalacao possui dados locais, mas perdeu o vinculo com a empresa. " +
-                        "Por seguranca nao faremos vinculacao ou carga automatica. " +
-                        "Preserve o banco local e recupere o vinculo apos backup.");
-                }
-                boolean configurou = false;
-                Throwable erroIndice = null;
-                try { configurou = TechCellCloudFirstLogin.configurarSePossivel(app, user, db); }
-                catch (Throwable e) { erroIndice = e; }
+                // R64: primeiro recuperar o Master original, somente se o Firebase
+                // confirmar o proprietario E o MESMO UUID deste dispositivo como MASTER.
+                boolean configurou = recuperarMasterOriginalVerificado(app, user, db, ctx);
                 if (!configurou) {
-                    if (descobrirEmpresaProprietario(app, user, db)) configurou = true;
+                    // Uma loja com dados locais nao deve ser associada automaticamente
+                    // a outra empresa nem tratada como novo Caixa.
+                    if (db.countDadosLocaisParaVinculo() > 0) {
+                        throw new IllegalStateException(
+                            "O aparelho possui vendas ou cadastros locais sem vínculo reconhecido. " +
+                            "Não vamos alterar a empresa nem importar dados. Faça backup e recupere o vínculo do Master.");
+                    }
+                    Throwable erroIndice = null;
+                    try { configurou = TechCellCloudFirstLogin.configurarSePossivel(app, user, db); }
+                    catch (Throwable e) { erroIndice = e; }
+                    if (!configurou) {
+                        if (descobrirEmpresaProprietario(app, user, db)) configurou = true;
+                    }
+                    if (!configurou && erroIndice != null) {
+                        String m = TechCellCloudSync.mensagemCloud(erroIndice);
+                        throw new IllegalStateException("Não foi possível localizar a empresa desta conta. " +
+                            (m == null ? "" : m), erroIndice);
+                    }
                 }
                 if (configurou) ctx = db.getSyncContext();
-                else if (erroIndice != null) {
-                    String m = TechCellCloudSync.mensagemCloud(erroIndice);
-                    throw new IllegalStateException("Não foi possível localizar a empresa desta conta pela nuvem. " + (m == null ? "" : m), erroIndice);
-                }
             }
 
             if (!ctx.configurado) throw new IllegalStateException("Esta conta ainda não possui um vínculo de empresa disponível na nuvem.");
@@ -226,6 +230,71 @@ public final class TechCellAccess {
             s.valida = true;
             return s;
         } finally { db.close(); }
+    }
+
+    /**
+     * R64: recuperacao ESTRITA do Master preexistente.
+     * Sem cadastro de empresa, sem exclusao, sem importacao e sem troca de UUID.
+     * Falha fechada se o Firebase nao confirmar o UUID do dispositivo como MASTER.
+     */
+    private static boolean recuperarMasterOriginalVerificado(
+            Context app, FirebaseUser user, GestaoDbHelper db, GestaoDbHelper.SyncContext atual) throws Exception {
+        QuerySnapshot empresas = Tasks.await(
+                TechCellCloudSync.firestore(app).collection(ROOT)
+                        .whereEqualTo("owner_uid", user.getUid()).limit(2).get(Source.SERVER),
+                READ_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        if (empresas == null || empresas.isEmpty()) return false;
+        if (empresas.size() != 1) throw new IllegalStateException(
+                "Esta conta é proprietária de mais de uma empresa. A recuperação automática foi bloqueada.");
+
+        DocumentSnapshot empresa = empresas.getDocuments().get(0);
+        String idDispositivo = texto(atual.dispositivoUuid);
+        if (idDispositivo.isEmpty()) throw new IllegalStateException(
+                "O identificador original deste celular não está disponível. Não é seguro recuperar o Master automaticamente.");
+
+        DocumentSnapshot dispositivo = Tasks.await(
+                empresa.getReference().collection("dispositivos").document(idDispositivo)
+                        .get(Source.SERVER),
+                READ_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        if (!dispositivo.exists() ||
+                !"MASTER".equalsIgnoreCase(texto(dispositivo.get("papel")))) {
+            throw new IllegalStateException(
+                "A conta foi reconhecida como proprietária, mas o Firebase não confirmou " +
+                "este mesmo celular como o Master original. Nenhum vínculo foi alterado. " +
+                "Preserve os dados locais para recuperação assistida.");
+        }
+
+        String filialEmpresa = texto(empresa.get("filial_uuid"));
+        String filialDispositivo = texto(dispositivo.get("filial_uuid"));
+        if (!filialEmpresa.isEmpty() && !filialDispositivo.isEmpty() &&
+                !filialEmpresa.equalsIgnoreCase(filialDispositivo)) {
+            throw new IllegalStateException(
+                "A filial do Master não coincide com o cadastro da empresa. Recuperação bloqueada.");
+        }
+        String filial = !filialDispositivo.isEmpty() ? filialDispositivo :
+                (!filialEmpresa.isEmpty() ? filialEmpresa : empresa.getId());
+
+        SQLiteDatabase banco = db.getWritableDatabase();
+        banco.beginTransaction();
+        try {
+            ContentValues v = new ContentValues();
+            v.put("empresa_uuid", empresa.getId());
+            v.put("filial_uuid", filial);
+            v.put("papel_dispositivo", "MASTER");
+            v.put("master_tipo", "ANDROID");
+            v.put("master_host", "");
+            v.put("master_device_uuid", "");
+            v.put("master_name", "");
+            v.put("master_auth_token", "");
+            v.put("configurado", 1);
+            v.put("cloud_ativa", 1);
+            v.put("updated_at", System.currentTimeMillis());
+            if (banco.update("sync_context", v, "id=1", null) != 1) {
+                throw new IllegalStateException("Não foi possível recuperar o vínculo sem alterar os dados.");
+            }
+            banco.setTransactionSuccessful();
+        } finally { banco.endTransaction(); }
+        return true;
     }
 
     private static boolean descobrirEmpresaProprietario(Context app, FirebaseUser user, GestaoDbHelper db) throws Exception {
