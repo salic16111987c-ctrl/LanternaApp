@@ -217,6 +217,35 @@ public final class TechCellFirebaseArchiveR68 {
         } finally { if (stage != null) stage.close(); }
     }
 
+    /** Verificacao exclusivamente local para diferenciar arquivo completo de etapa parcial. */
+    public static boolean arquivoCompleto(Context context) {
+        Context app=context.getApplicationContext();
+        File file=arquivo(app);
+        if(!file.isFile())return false;
+        SQLiteDatabase db=null;
+        try{
+            db=SQLiteDatabase.openDatabase(file.getAbsolutePath(),null,SQLiteDatabase.OPEN_READONLY);
+            GestaoDbHelper helper=new GestaoDbHelper(app);
+            GestaoDbHelper.SyncContext ctx;
+            try{ctx=helper.getSyncContext();}finally{helper.close();}
+            FirebaseUser user=TechCellCloudSync.auth(app).getCurrentUser();
+            if(user==null)return false;
+            try(Cursor c=db.rawQuery("SELECT empresa,uid FROM archive_identity WHERE id=1",null)){
+                if(!c.moveToFirst() || !texto(ctx.empresaUuid).equals(c.getString(0)) ||
+                    !user.getUid().equals(c.getString(1)))return false;
+            }
+            for(String n:COLECOES){
+                try(Cursor c=db.rawQuery("SELECT terminado,total_servidor FROM archive_progresso WHERE colecao=?",
+                    new String[]{n})){
+                    if(!c.moveToFirst() || c.getInt(0)!=1 ||
+                        contar(db,n)!=c.getLong(1))return false;
+                }
+            }
+            return true;
+        }catch(Exception e){return false;}
+        finally{if(db!=null)db.close();}
+    }
+
     /**
      * Arquivo ja concluido para copia externa. Faz checkpoint ANTES da leitura
      * para que o unico arquivo SQLite seja exportavel sem WAL aberto.
