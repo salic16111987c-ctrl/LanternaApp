@@ -1,0 +1,368 @@
+package com.techcell.caixadaloja;
+
+import android.content.Context;
+import android.content.ContentValues;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+import android.util.Base64;
+
+import com.google.android.gms.tasks.Tasks;
+import com.google.firebase.Timestamp;
+import com.google.firebase.auth.FirebaseUser;
+import com.google.firebase.firestore.AggregateSource;
+import com.google.firebase.firestore.Blob;
+import com.google.firebase.firestore.DocumentReference;
+import com.google.firebase.firestore.DocumentSnapshot;
+import com.google.firebase.firestore.FieldPath;
+import com.google.firebase.firestore.GeoPoint;
+import com.google.firebase.firestore.Query;
+import com.google.firebase.firestore.QueryDocumentSnapshot;
+import com.google.firebase.firestore.QuerySnapshot;
+import com.google.firebase.firestore.Source;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.util.Date;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * R68: arquivo isolado de documentos do Firebase em SQLite PRIVADO DE RECUPERACAO.
+ *
+ * PROTECOES:
+ * - Firestore somente leitura (get/count, SEM set/update/delete)
+ * - banco comercial gestao_techcell.db somente leitura para verificacao
+ * - banco arquivado separado do comercial; nao libera vendas/sincronizacao
+ * - recuperavel por pagina de 100 documentos; evita puxar 20 mil vendas em RAM
+ * - nenhuma conta, senha, empresa ou usuario e criado
+ *
+ * A etapa posterior (NAO IMPLEMENTADA AQUI) reconciliara o arquivo com
+ * o banco comercial, apos auditoria integral e confirmacao.
+ */
+public final class TechCellFirebaseArchiveR68 {
+    private static final int LOTE = 100;
+    private static final long TIMEOUT = 40L;
+    private static final String ROOT = "techcell_empresas";
+    private static final String[] COLECOES = {
+        "produtos", "clientes", "fornecedores", "despesas",
+        "vendas", "usuarios", "caixa_movimentos", "caixa_fechamentos",
+        "caixa_meta", "vendas_entrada", "sync_tombstones", "dispositivos"
+    };
+
+    public interface Progresso {
+        void informar(String texto);
+    }
+
+    private TechCellFirebaseArchiveR68() {}
+
+    private static void informar(Progresso p, String texto) {
+        if (p != null) p.informar(texto);
+    }
+
+    public static String executar(Context context, Progresso progresso) throws Exception {
+        Context app = context.getApplicationContext();
+        if (!TechCellMasterRecovery.emSeguranca(app))
+            throw new IllegalStateException("A recuperacao protegida nao esta ativa. Nada foi importado.");
+        if (!TechCellAccess.podeAdministrar(app))
+            throw new IllegalStateException("Somente o Master autenticado pode arquivar os dados da empresa.");
+
+        FirebaseUser user = TechCellCloudSync.auth(app).getCurrentUser();
+        if (user == null || user.getUid() == null)
+            throw new IllegalStateException("Login do Firebase indisponivel.");
+        TechCellAccess.Sessao sessao = TechCellAccess.sessao(app);
+        if (!user.getUid().equals(sessao.uid))
+            throw new IllegalStateException("A identidade autenticada nao coincide com o Master.");
+
+        GestaoDbHelper helper = new GestaoDbHelper(app);
+        GestaoDbHelper.SyncContext ctx;
+        try {
+            ctx = helper.getSyncContext();
+            if (!ctx.configurado || !"MASTER".equalsIgnoreCase(ctx.papelDispositivo))
+                throw new IllegalStateException("Este aparelho nao foi confirmado como Master.");
+        } finally { helper.close(); }
+
+        String empresaId = ctx.empresaUuid == null ? "" : ctx.empresaUuid.trim();
+        if (empresaId.isEmpty()) throw new IllegalStateException("Empresa original nao identificada.");
+
+        DocumentReference empresa = TechCellCloudSync.firestore(app)
+                .collection(ROOT).document(empresaId);
+        informar(progresso, "Conferindo a empresa e o proprietario no Firebase...");
+        DocumentSnapshot principal = Tasks.await(empresa.get(Source.SERVER), TIMEOUT, TimeUnit.SECONDS);
+        if (!principal.exists() || !user.getUid().equals(texto(principal.get("owner_uid"))))
+            throw new IllegalStateException("O servidor nao confirmou a propriedade da empresa. Nenhum documento copiado.");
+
+        File arquivo = arquivo(app);
+        SQLiteDatabase stage = SQLiteDatabase.openOrCreateDatabase(arquivo, null);
+        try {
+            criarEstrutura(stage);
+            verificarVinculo(stage, empresaId, user.getUid());
+            salvarDocumentoEmpresa(stage, principal);
+            int total = 0;
+            for (String colecao : COLECOES) {
+                if (Thread.currentThread().isInterrupted())
+                    throw new InterruptedException("Copia interrompida. Progresso anterior preservado.");
+                total += importarColecao(stage, empresa, colecao, progresso);
+            }
+            conferirArquivo(stage, empresa, progresso);
+            informar(progresso, "Arquivo isolado completo. Nenhum dado foi enviado ao Firebase.");
+            return relatorio(stage, empresaId, user.getUid(), true);
+        } finally { stage.close(); }
+    }
+
+    public static String consultarStatus(Context context) {
+        Context app = context.getApplicationContext();
+        if (!TechCellMasterRecovery.emSeguranca(app))
+            return "Recuperacao protegida nao esta ativa.";
+        File arq = arquivo(app);
+        if (!arq.isFile()) return "A copia do Firebase ainda nao foi iniciada.\n" +
+                "O banco comercial permanece bloqueado e intacto.";
+        SQLiteDatabase stage = null;
+        try {
+            stage = SQLiteDatabase.openDatabase(arq.getAbsolutePath(), null, SQLiteDatabase.OPEN_READONLY);
+            GestaoDbHelper helper = new GestaoDbHelper(app);
+            GestaoDbHelper.SyncContext ctx;
+            try { ctx = helper.getSyncContext(); } finally { helper.close(); }
+            FirebaseUser user = TechCellCloudSync.auth(app).getCurrentUser();
+            if (user == null) return "Autenticacao necessaria para consultar o arquivo.";
+            return relatorio(stage, ctx.empresaUuid, user.getUid(), false);
+        } catch (Exception e) {
+            return "Nao foi possivel consultar a copia: " + erro(e);
+        } finally { if (stage != null) stage.close(); }
+    }
+
+    private static File arquivo(Context app) {
+        File dir = new File(app.getFilesDir(), "techcell_master_recovery");
+        if (!dir.exists()) dir.mkdirs();
+        return new File(dir, "firebase_archive_r68.sqlite");
+    }
+
+    private static void criarEstrutura(SQLiteDatabase stage) {
+        stage.execSQL("CREATE TABLE IF NOT EXISTS archive_identity (" +
+                "id INTEGER PRIMARY KEY CHECK(id=1), empresa TEXT NOT NULL, uid TEXT NOT NULL)");
+        stage.execSQL("CREATE TABLE IF NOT EXISTS archive_docs (" +
+                "colecao TEXT NOT NULL, documento TEXT NOT NULL, json TEXT NOT NULL," +
+                "PRIMARY KEY (colecao, documento))");
+        stage.execSQL("CREATE TABLE IF NOT EXISTS archive_progresso (" +
+                "colecao TEXT PRIMARY KEY, ultimo_documento TEXT NOT NULL DEFAULT ''," +
+                "terminado INTEGER NOT NULL DEFAULT 0, total_servidor INTEGER NOT NULL DEFAULT 0)");
+    }
+
+    private static void verificarVinculo(SQLiteDatabase stage, String empresaId, String uid) {
+        try (Cursor c = stage.rawQuery(
+                "SELECT empresa, uid FROM archive_identity WHERE id=1",null)) {
+            if (c.moveToFirst()) {
+                if (!empresaId.equals(c.getString(0)) || !uid.equals(c.getString(1)))
+                    throw new IllegalStateException(
+                        "Existe copia de outra empresa/conta. Arquivo anterior preservado, operacao bloqueada.");
+            } else {
+                ContentValues v = new ContentValues();
+                v.put("id",1);v.put("empresa",empresaId);v.put("uid",uid);
+                if (stage.insertOrThrow("archive_identity",null,v) != 1)
+                    throw new IllegalStateException("Nao foi possivel identificar o arquivo.");
+            }
+        }
+    }
+
+    private static void salvarDocumentoEmpresa(SQLiteDatabase stage, DocumentSnapshot doc) throws Exception {
+        stage.beginTransaction();
+        try {
+            gravar(stage,"_empresa",doc.getId(),doc.getData());
+            stage.setTransactionSuccessful();
+        } finally { stage.endTransaction(); }
+    }
+
+    private static int importarColecao(SQLiteDatabase stage, DocumentReference empresa,
+                                      String nome, Progresso progresso) throws Exception {
+        long esperado = Tasks.await(empresa.collection(nome).count().get(AggregateSource.SERVER),
+                TIMEOUT, TimeUnit.SECONDS).getCount();
+
+        String cursor = "";
+        boolean terminado = false;
+        try (Cursor c = stage.rawQuery(
+                "SELECT ultimo_documento,terminado FROM archive_progresso WHERE colecao=?",
+                new String[]{nome})) {
+            if (c.moveToFirst()) { cursor=c.getString(0);terminado=c.getInt(1)==1; }
+        }
+        long atual = contar(stage,nome);
+        if (terminado && atual==esperado) {
+            informar(progresso,nome+": "+atual+" ja copiados e conferidos.");
+            return (int)Math.min(atual,Integer.MAX_VALUE);
+        }
+        if (terminado) {
+            // Se o numero de documentos mudou, recopia desde o comeco e
+            // revalida. Nunca exclui dados ja arquivados automaticamente.
+            cursor="";
+            terminado=false;
+        }
+
+        while (!terminado) {
+            if (Thread.currentThread().isInterrupted())
+                throw new InterruptedException("Importacao interrompida; progresso salvo.");
+            Query query = empresa.collection(nome)
+                    .orderBy(FieldPath.documentId())
+                    .limit(LOTE);
+            if (cursor != null && !cursor.isEmpty())
+                query = query.startAfter(cursor);
+            QuerySnapshot pagina = Tasks.await(query.get(Source.SERVER),TIMEOUT,TimeUnit.SECONDS);
+
+            String ultimo = cursor;
+            stage.beginTransaction();
+            try {
+                for (QueryDocumentSnapshot doc : pagina) {
+                    gravar(stage,nome,doc.getId(),doc.getData());
+                    ultimo=doc.getId();
+                }
+                terminado=pagina.size()<LOTE;
+                ContentValues ponto = new ContentValues();
+                ponto.put("colecao",nome);
+                ponto.put("ultimo_documento",ultimo==null?"":ultimo);
+                ponto.put("terminado",terminado?1:0);
+                ponto.put("total_servidor",esperado);
+                stage.insertWithOnConflict("archive_progresso",null,ponto,SQLiteDatabase.CONFLICT_REPLACE);
+                stage.setTransactionSuccessful();
+            } finally { stage.endTransaction(); }
+
+            cursor=ultimo;
+            atual=contar(stage,nome);
+            informar(progresso,"Baixando "+nome+": "+atual+" / "+esperado);
+        }
+
+        long finalServidor=Tasks.await(empresa.collection(nome).count().get(AggregateSource.SERVER),
+                TIMEOUT,TimeUnit.SECONDS).getCount();
+        atual=contar(stage,nome);
+        if (atual!=finalServidor || finalServidor!=esperado) {
+            ContentValues p = new ContentValues();
+            p.put("terminado",0);
+            p.put("ultimo_documento","");
+            stage.update("archive_progresso",p,"colecao=?",new String[]{nome});
+            throw new IllegalStateException(
+                "A colecao "+nome+" mudou durante o download ("+atual+
+                " no arquivo; "+finalServidor+" na nuvem). Nenhum dado comercial foi alterado. " +
+                "Execute novamente para conferir.");
+        }
+        return (int)Math.min(atual,Integer.MAX_VALUE);
+    }
+
+    private static void gravar(SQLiteDatabase stage, String colecao, String doc,
+                              Map<String,Object> dados) throws Exception {
+        if (dados == null) throw new IllegalStateException(
+                "Documento sem dados: "+colecao+" / "+doc);
+        ContentValues v=new ContentValues();
+        v.put("colecao",colecao);
+        v.put("documento",doc);
+        v.put("json",serializar(dados).toString());
+        if (stage.insertWithOnConflict("archive_docs",null,v,SQLiteDatabase.CONFLICT_REPLACE)<0)
+            throw new IllegalStateException("Nao foi possivel copiar documento de "+colecao);
+    }
+
+    private static long contar(SQLiteDatabase db,String nome) {
+        try(Cursor c=db.rawQuery(
+                "SELECT COUNT(*) FROM archive_docs WHERE colecao=?",new String[]{nome})) {
+            return c.moveToFirst()?c.getLong(0):0;
+        }
+    }
+
+    private static void conferirArquivo(SQLiteDatabase stage,DocumentReference empresa,
+                                        Progresso progresso) throws Exception {
+        informar(progresso,"Verificando integridade do arquivo SQLite...");
+        try(Cursor c=stage.rawQuery("PRAGMA quick_check",null)) {
+            if(!c.moveToFirst() || !"ok".equalsIgnoreCase(c.getString(0)))
+                throw new IllegalStateException("Falha de integridade da copia. Nada foi importado no banco comercial.");
+        }
+        for(String nome:COLECOES) {
+            long esperado=Tasks.await(empresa.collection(nome).count().get(AggregateSource.SERVER),
+                TIMEOUT,TimeUnit.SECONDS).getCount();
+            if (contar(stage,nome)!=esperado) throw new IllegalStateException(
+                "Conferencia final falhou em "+nome+". Refaca a copia protegida.");
+            try(Cursor c=stage.rawQuery(
+                "SELECT terminado FROM archive_progresso WHERE colecao=?",new String[]{nome})) {
+                if(!c.moveToFirst() || c.getInt(0)!=1)
+                    throw new IllegalStateException("Copia de "+nome+" incompleta.");
+            }
+        }
+    }
+
+    private static String relatorio(SQLiteDatabase stage,String empresa,String uid,boolean concluida) {
+        try(Cursor id=stage.rawQuery("SELECT empresa,uid FROM archive_identity WHERE id=1",null)){
+            if(!id.moveToFirst() || !texto(empresa).equals(id.getString(0)) ||
+                    !texto(uid).equals(id.getString(1)))
+                return "Arquivo pertence a outra empresa ou conta. Acesso negado.";
+        }
+        StringBuilder out=new StringBuilder();
+        out.append("R68 - COPIA ISOLADA DO FIREBASE\n");
+        out.append("Nao e o banco comercial do Caixa.\n");
+        out.append("Firebase nao sofreu alteracoes.\n");
+        for(String nome:COLECOES) {
+            out.append(nome).append(": ").append(contar(stage,nome));
+            try(Cursor c=stage.rawQuery("SELECT terminado,total_servidor FROM archive_progresso WHERE colecao=?",
+                    new String[]{nome})) {
+                if(c.moveToFirst())out.append(c.getInt(0)==1?" [copiado]":" [parcial]")
+                        .append(" / nuvem ").append(c.getLong(1));
+            }
+            out.append("\n");
+        }
+        out.append("Config empresa: ").append(contar(stage,"_empresa")).append("\n");
+        out.append(concluida?"\nCOPIA FINALIZADA E CONTAGENS CONFERIDAS.\n":
+                    "\nProgresso salvo; copiar novamente retoma do ponto anterior.\n");
+        out.append("IMPORTANTE: totais nao validam valores das vendas ou estoque.\n");
+        out.append("Vendas, sincronizacao e acesso comercial permanecem bloqueados.\n");
+        return out.toString();
+    }
+
+    private static JSONObject serializar(Map<String,Object> dados) throws Exception {
+        JSONObject obj=new JSONObject();
+        for(Map.Entry<String,Object> e:dados.entrySet())
+            obj.put(e.getKey(),valor(e.getValue()));
+        return obj;
+    }
+
+    private static Object valor(Object item) throws Exception {
+        if(item==null)return JSONObject.NULL;
+        if(item instanceof Timestamp){
+            Timestamp t=(Timestamp)item;
+            return new JSONObject().put("__techcell_tipo","timestamp")
+                    .put("segundos",t.getSeconds()).put("nanos",t.getNanoseconds());
+        }
+        if(item instanceof Date){
+            return new JSONObject().put("__techcell_tipo","date")
+                    .put("millis",((Date)item).getTime());
+        }
+        if(item instanceof Blob) {
+            return new JSONObject().put("__techcell_tipo","blob")
+                    .put("base64",Base64.encodeToString(((Blob)item).toBytes(),Base64.NO_WRAP));
+        }
+        if(item instanceof GeoPoint) {
+            GeoPoint p=(GeoPoint)item;
+            return new JSONObject().put("__techcell_tipo","geo")
+                    .put("lat",p.getLatitude()).put("lon",p.getLongitude());
+        }
+        if(item instanceof DocumentReference) {
+            return new JSONObject().put("__techcell_tipo","reference")
+                    .put("path",((DocumentReference)item).getPath());
+        }
+        if(item instanceof Map) {
+            JSONObject obj=new JSONObject();
+            for(Object x:((Map<?,?>)item).entrySet()){
+                Map.Entry<?,?> e=(Map.Entry<?,?>)x;
+                obj.put(String.valueOf(e.getKey()),valor(e.getValue()));
+            }
+            return obj;
+        }
+        if(item instanceof List) {
+            JSONArray arr=new JSONArray();
+            for(Object x:(List<?>)item)arr.put(valor(x));
+            return arr;
+        }
+        if(item instanceof Number || item instanceof Boolean || item instanceof String)return item;
+        return String.valueOf(item);
+    }
+
+    private static String texto(Object o) {return o==null?"":String.valueOf(o).trim();}
+    private static String erro(Throwable e) {
+        Throwable t=e;while(t.getCause()!=null&&t.getCause()!=t)t=t.getCause();
+        String m=t.getMessage();return m==null?t.getClass().getSimpleName():m;
+    }
+}
