@@ -28,6 +28,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * R68: arquivo isolado de documentos do Firebase em SQLite PRIVADO DE RECUPERACAO.
@@ -43,6 +44,7 @@ import java.util.concurrent.TimeUnit;
  * o banco comercial, apos auditoria integral e confirmacao.
  */
 public final class TechCellFirebaseArchiveR68 {
+    private static final AtomicBoolean EM_ANDAMENTO = new AtomicBoolean(false);
     private static final int LOTE = 100;
     private static final long TIMEOUT = 40L;
     private static final String ROOT = "techcell_empresas";
@@ -58,11 +60,21 @@ public final class TechCellFirebaseArchiveR68 {
 
     private TechCellFirebaseArchiveR68() {}
 
+    public static boolean emAndamento() { return EM_ANDAMENTO.get(); }
+
     private static void informar(Progresso p, String texto) {
         if (p != null) p.informar(texto);
     }
 
     public static String executar(Context context, Progresso progresso) throws Exception {
+        if(!EM_ANDAMENTO.compareAndSet(false,true))
+            throw new IllegalStateException("Uma copia do Firebase ja esta em andamento.");
+        try {
+        return executarInterno(context,progresso);
+        } finally { EM_ANDAMENTO.set(false); }
+    }
+
+    private static String executarInterno(Context context, Progresso progresso) throws Exception {
         Context app = context.getApplicationContext();
         if (!TechCellMasterRecovery.emSeguranca(app))
             throw new IllegalStateException("A recuperacao protegida nao esta ativa. Nada foi importado.");
@@ -131,6 +143,42 @@ public final class TechCellFirebaseArchiveR68 {
         } catch (Exception e) {
             return "Nao foi possivel consultar a copia: " + erro(e);
         } finally { if (stage != null) stage.close(); }
+    }
+
+    /**
+     * Arquivo ja concluido para copia externa. Faz checkpoint ANTES da leitura
+     * para que o unico arquivo SQLite seja exportavel sem WAL aberto.
+     * O arquivo contem dados privados; guardar de forma segura.
+     */
+    public static File prepararExportacao(Context context) throws Exception {
+        Context app=context.getApplicationContext();
+        if(EM_ANDAMENTO.get()) throw new IllegalStateException(
+                "Termine a copia do Firebase antes de exportar.");
+        if(!TechCellMasterRecovery.emSeguranca(app) || !TechCellAccess.podeAdministrar(app))
+            throw new IllegalStateException("Login Master e recuperacao protegida obrigatorios.");
+        File file=arquivo(app);
+        if(!file.isFile()) throw new IllegalStateException("Nenhum arquivo de recuperacao encontrado.");
+        SQLiteDatabase db=SQLiteDatabase.openDatabase(file.getAbsolutePath(),null,SQLiteDatabase.OPEN_READWRITE);
+        try {
+            long completos=0;
+            for(String n:COLECOES){
+                try(Cursor c=db.rawQuery("SELECT terminado FROM archive_progresso WHERE colecao=?",
+                        new String[]{n})){
+                    if(c.moveToFirst() && c.getInt(0)==1) completos++;
+                }
+            }
+            if(completos!=COLECOES.length)
+                throw new IllegalStateException("A copia ainda esta incompleta; retome antes de exportar.");
+            try(Cursor c=db.rawQuery("PRAGMA wal_checkpoint(FULL)",null)){
+                if(c.moveToFirst() && c.getInt(0)!=0)
+                    throw new IllegalStateException("Nao foi possivel consolidar a copia. Tente novamente.");
+            }
+            try(Cursor c=db.rawQuery("PRAGMA quick_check",null)){
+                if(!c.moveToFirst() || !"ok".equalsIgnoreCase(c.getString(0)))
+                    throw new IllegalStateException("A copia nao passou no teste SQLite.");
+            }
+        } finally { db.close(); }
+        return file;
     }
 
     private static File arquivo(Context app) {
