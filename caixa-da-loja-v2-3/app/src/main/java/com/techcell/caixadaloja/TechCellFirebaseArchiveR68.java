@@ -1,6 +1,7 @@
 package com.techcell.caixadaloja;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.content.ContentValues;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
@@ -15,6 +16,7 @@ import com.google.firebase.firestore.DocumentReference;
 import com.google.firebase.firestore.DocumentSnapshot;
 import com.google.firebase.firestore.FieldPath;
 import com.google.firebase.firestore.GeoPoint;
+import com.google.firebase.firestore.FirebaseFirestoreException;
 import com.google.firebase.firestore.Query;
 import com.google.firebase.firestore.QueryDocumentSnapshot;
 import com.google.firebase.firestore.QuerySnapshot;
@@ -25,6 +27,10 @@ import org.json.JSONObject;
 
 import java.io.File;
 import java.util.Date;
+import java.text.SimpleDateFormat;
+import java.util.Calendar;
+import java.util.Locale;
+import java.util.TimeZone;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -46,6 +52,54 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class TechCellFirebaseArchiveR68 {
     private static final AtomicBoolean EM_ANDAMENTO = new AtomicBoolean(false);
     private static final int LOTE = 100;
+    // Cada acionamento tem teto; o aparelho Caixa tambem consome a mesma cota.
+    // Nao e uma garantia de quota: o uso dos outros dispositivos continua contando.
+    private static final int MAX_DOCUMENTOS_POR_ETAPA = 2000;
+    private static final String PREF_QUOTA = "techcell_firebase_archive_quota_r69";
+
+    private static final class Orçamento {
+        int restantes = MAX_DOCUMENTOS_POR_ETAPA;
+        int recuperados = 0;
+        boolean limiteAtingido = false;
+    }
+
+    /** Proibe repetir consulta apos um erro de cota ate a proxima renovacao estimada. */
+    public static String estadoCota(Context context) {
+        long ate = context.getApplicationContext().getSharedPreferences(PREF_QUOTA,Context.MODE_PRIVATE)
+                .getLong("bloqueado_ate",0L);
+        if (ate <= System.currentTimeMillis()) return "";
+        return "O Firestore informou cota excedida. Novas leituras suspensas ate aproximadamente " +
+                new SimpleDateFormat("dd/MM/yyyy HH:mm",new Locale("pt","BR"))
+                        .format(new Date(ate)) +
+                ". O periodo depende da quota especifica do projeto.";
+    }
+
+    private static long proximaRenovacao() {
+        Calendar c = Calendar.getInstance(TimeZone.getTimeZone("America/Los_Angeles"));
+        c.add(Calendar.DAY_OF_YEAR,1);
+        c.set(Calendar.HOUR_OF_DAY,0);
+        c.set(Calendar.MINUTE,15);
+        c.set(Calendar.SECOND,0);
+        c.set(Calendar.MILLISECOND,0);
+        return c.getTimeInMillis();
+    }
+
+    private static boolean erroDeCota(Throwable erro) {
+        Throwable t = erro;
+        int i = 0;
+        while (t != null && i++ < 12) {
+            if (t instanceof FirebaseFirestoreException &&
+                ((FirebaseFirestoreException)t).getCode()==FirebaseFirestoreException.Code.RESOURCE_EXHAUSTED)
+                return true;
+            String m=t.getMessage();
+            if(m!=null && (m.toLowerCase(Locale.ROOT).contains("resource_exhausted") ||
+                m.toLowerCase(Locale.ROOT).contains("quota exceeded")))return true;
+            if(t.getCause()==t)break;
+            t=t.getCause();
+        }
+        return false;
+    }
+
     private static final long TIMEOUT = 40L;
     private static final String ROOT = "techcell_empresas";
     private static final String[] COLECOES = {
@@ -70,7 +124,18 @@ public final class TechCellFirebaseArchiveR68 {
         if(!EM_ANDAMENTO.compareAndSet(false,true))
             throw new IllegalStateException("Uma copia do Firebase ja esta em andamento.");
         try {
-        return executarInterno(context,progresso);
+            String bloqueio = estadoCota(context);
+            if(!bloqueio.isEmpty()) throw new IllegalStateException(bloqueio);
+            return executarInterno(context,progresso);
+        } catch(Exception e) {
+            if(erroDeCota(e)) {
+                context.getApplicationContext().getSharedPreferences(PREF_QUOTA,Context.MODE_PRIVATE)
+                    .edit().putLong("bloqueado_ate",proximaRenovacao()).commit();
+                throw new IllegalStateException(
+                    "Cota de leitura do Firebase esgotada. A copia parcial continua salva. " +
+                    estadoCota(context) + " Nao tente apagar os dados ou reinstalar o aplicativo.",e);
+            }
+            throw e;
         } finally { EM_ANDAMENTO.set(false); }
     }
 
@@ -112,11 +177,16 @@ public final class TechCellFirebaseArchiveR68 {
             criarEstrutura(stage);
             verificarVinculo(stage, empresaId, user.getUid());
             salvarDocumentoEmpresa(stage, principal);
-            int total = 0;
+            Orçamento limite = new Orçamento();
             for (String colecao : COLECOES) {
                 if (Thread.currentThread().isInterrupted())
                     throw new InterruptedException("Copia interrompida. Progresso anterior preservado.");
-                total += importarColecao(stage, empresa, colecao, progresso);
+                importarColecao(stage, empresa, colecao, progresso, limite);
+                if (limite.limiteAtingido) {
+                    informar(progresso,"Etapa concluida: "+limite.recuperados+
+                            " documentos nesta tentativa. Retome pelo mesmo botao com cota disponivel.");
+                    return relatorio(stage, empresaId, user.getUid(), false);
+                }
             }
             conferirArquivo(stage, empresa, progresso);
             informar(progresso, "Arquivo isolado completo. Nenhum dado foi enviado ao Firebase.");
@@ -128,6 +198,7 @@ public final class TechCellFirebaseArchiveR68 {
         Context app = context.getApplicationContext();
         if (!TechCellMasterRecovery.emSeguranca(app))
             return "Recuperacao protegida nao esta ativa.";
+        String pausa = estadoCota(app);
         File arq = arquivo(app);
         if (!arq.isFile()) return "A copia do Firebase ainda nao foi iniciada.\n" +
                 "O banco comercial permanece bloqueado e intacto.";
@@ -139,7 +210,8 @@ public final class TechCellFirebaseArchiveR68 {
             try { ctx = helper.getSyncContext(); } finally { helper.close(); }
             FirebaseUser user = TechCellCloudSync.auth(app).getCurrentUser();
             if (user == null) return "Autenticacao necessaria para consultar o arquivo.";
-            return relatorio(stage, ctx.empresaUuid, user.getUid(), false);
+            return (pausa.isEmpty()?"":pausa+"\n\n")+
+                    relatorio(stage, ctx.empresaUuid, user.getUid(), false);
         } catch (Exception e) {
             return "Nao foi possivel consultar a copia: " + erro(e);
         } finally { if (stage != null) stage.close(); }
@@ -223,7 +295,11 @@ public final class TechCellFirebaseArchiveR68 {
     }
 
     private static int importarColecao(SQLiteDatabase stage, DocumentReference empresa,
-                                      String nome, Progresso progresso) throws Exception {
+                                      String nome, Progresso progresso, Orçamento limite) throws Exception {
+        if(limite.restantes<=0) {
+            limite.limiteAtingido=true;
+            return (int)Math.min(contar(stage,nome),Integer.MAX_VALUE);
+        }
         long esperado = Tasks.await(empresa.collection(nome).count().get(AggregateSource.SERVER),
                 TIMEOUT, TimeUnit.SECONDS).getCount();
 
@@ -249,9 +325,14 @@ public final class TechCellFirebaseArchiveR68 {
         while (!terminado) {
             if (Thread.currentThread().isInterrupted())
                 throw new InterruptedException("Importacao interrompida; progresso salvo.");
+            if(limite.restantes<=0) {
+                limite.limiteAtingido=true;
+                return (int)Math.min(contar(stage,nome),Integer.MAX_VALUE);
+            }
+            int tamanhoPagina=Math.min(LOTE,limite.restantes);
             Query query = empresa.collection(nome)
                     .orderBy(FieldPath.documentId())
-                    .limit(LOTE);
+                    .limit(tamanhoPagina);
             if (cursor != null && !cursor.isEmpty())
                 query = query.startAfter(cursor);
             QuerySnapshot pagina = Tasks.await(query.get(Source.SERVER),TIMEOUT,TimeUnit.SECONDS);
@@ -263,7 +344,7 @@ public final class TechCellFirebaseArchiveR68 {
                     gravar(stage,nome,doc.getId(),doc.getData());
                     ultimo=doc.getId();
                 }
-                terminado=pagina.size()<LOTE;
+                terminado=pagina.size()<tamanhoPagina;
                 ContentValues ponto = new ContentValues();
                 ponto.put("colecao",nome);
                 ponto.put("ultimo_documento",ultimo==null?"":ultimo);
@@ -273,9 +354,16 @@ public final class TechCellFirebaseArchiveR68 {
                 stage.setTransactionSuccessful();
             } finally { stage.endTransaction(); }
 
+            limite.restantes-=pagina.size();
+            limite.recuperados+=pagina.size();
             cursor=ultimo;
             atual=contar(stage,nome);
-            informar(progresso,"Baixando "+nome+": "+atual+" / "+esperado);
+            informar(progresso,"Baixando "+nome+": "+atual+" / "+esperado+
+                " | etapa "+limite.recuperados+" / "+MAX_DOCUMENTOS_POR_ETAPA);
+            if(!terminado && limite.restantes<=0) {
+                limite.limiteAtingido=true;
+                return (int)Math.min(atual,Integer.MAX_VALUE);
+            }
         }
 
         long finalServidor=Tasks.await(empresa.collection(nome).count().get(AggregateSource.SERVER),
@@ -340,7 +428,7 @@ public final class TechCellFirebaseArchiveR68 {
                 return "Arquivo pertence a outra empresa ou conta. Acesso negado.";
         }
         StringBuilder out=new StringBuilder();
-        out.append("R68 - COPIA ISOLADA DO FIREBASE\n");
+        out.append("R69 - COPIA ISOLADA DO FIREBASE\n");
         out.append("Nao e o banco comercial do Caixa.\n");
         out.append("Firebase nao sofreu alteracoes.\n");
         for(String nome:COLECOES) {
