@@ -459,7 +459,7 @@ public final class TechCellCloudSync {
         String lower = m.toLowerCase();
         if (lower.contains("permission_denied") || lower.contains("permission denied") ||
                 lower.contains("missing or insufficient permissions")) {
-            return "O Firebase bloqueou a nova estrutura Tech Cell. Precisamos publicar as regras da nuvem antes de continuar.";
+            return "A consulta aos dados da empresa foi negada pelo Firebase. A conta pode estar autenticada, mas o acesso à empresa ou às regras publicadas precisa ser verificado. Nenhum dado foi apagado.";
         }
         if (lower.contains("network") || lower.contains("unavailable") || lower.contains("timeout") ||
                 lower.contains("failed to get document from server")) {
