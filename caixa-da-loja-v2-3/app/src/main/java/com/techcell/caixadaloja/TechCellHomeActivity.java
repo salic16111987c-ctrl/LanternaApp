@@ -395,6 +395,89 @@ public class TechCellHomeActivity extends Activity {
             });
             exportarFirebase.setOnClickListener(v->solicitarExportacaoFirebase());
 
+            TextView tituloPreview=text("ETAPA 2 - RECONSTRUÇÃO EM CÓPIA LOCAL",15,true);
+            tituloPreview.setPadding(0,dp(22),0,dp(6));
+            aviso.addView(tituloPreview);
+            TextView explicacaoPreview=text(
+                "Depois de concluir toda a cópia R69, a R70 poderá montar uma BASE DE SIMULAÇÃO " +
+                "separada do banco da loja. Ela confere produtos, vendas e itens sem usar a cota " +
+                "do Firebase. Nenhuma venda será liberada nesta etapa.",
+                12,false);
+            aviso.addView(explicacaoPreview);
+
+            Button botaoPreview=new Button(this);
+            botaoPreview.setAllCaps(false);
+            botaoPreview.setText("Construir base de simulação (R70)");
+            TechCellUi.styleSecondary(this,botaoPreview);
+            LinearLayout.LayoutParams bpPreview=new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,dp(58));
+            bpPreview.setMargins(0,dp(12),0,0);
+            aviso.addView(botaoPreview,bpPreview);
+
+            TextView statusPreview=text(TechCellOfflinePreviewR70.relatorio(this),12,false);
+            statusPreview.setTextIsSelectable(true);
+            statusPreview.setPadding(0,dp(12),0,dp(5));
+            aviso.addView(statusPreview);
+
+            botaoPreview.setOnClickListener(v->{
+                if(downloadArquivoR68 || TechCellFirebaseArchiveR68.emAndamento() ||
+                        TechCellOfflinePreviewR70.estaExecutando()) {
+                    statusPreview.setText("Termine a operação atual antes de reconstruir.");
+                    return;
+                }
+                if(!TechCellFirebaseArchiveR68.arquivoCompleto(this)) {
+                    statusPreview.setText("A cópia R69 ainda está parcial. " +
+                        "É necessário concluir e conferir o arquivo antes da simulação.");
+                    return;
+                }
+                new AlertDialog.Builder(this)
+                    .setTitle("Montar base local de simulação?")
+                    .setMessage("Será criada uma segunda base SQLite PRIVADA, reconstruindo " +
+                        "cadastros e vendas com seus itens. O banco comercial e o Firebase " +
+                        "não serão escritos. Esta operação pode ocupar espaço e consumir " +
+                        "recursos do celular, mas não utiliza leituras Firestore.")
+                    .setPositiveButton("CRIAR SIMULAÇÃO",(dialog,which)->{
+                        botaoPreview.setEnabled(false);
+                        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                        statusPreview.setText("Criando a base de simulação segura...");
+                        new Thread(()->{
+                            String resposta;
+                            boolean ok=false;
+                            try{
+                                resposta=TechCellOfflinePreviewR70.montar(getApplicationContext(),
+                                    progresso->runOnUiThread(()->{
+                                        if(!isFinishing())statusPreview.setText(progresso);
+                                    }));
+                                ok=true;
+                            }catch(Throwable e){
+                                Throwable t=e;
+                                while(t.getCause()!=null && t.getCause()!=t)t=t.getCause();
+                                resposta="SIMULAÇÃO NÃO CONCLUÍDA: "+
+                                    (t.getMessage()==null?t.getClass().getSimpleName():t.getMessage())+
+                                    "\\nNenhum dado do banco comercial ou Firebase foi modificado.";
+                            }
+                            final boolean concluido=ok;
+                            final String textoFinal=resposta;
+                            runOnUiThread(()->{
+                                getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                                if(isFinishing())return;
+                                botaoPreview.setEnabled(true);
+                                statusPreview.setText(textoFinal);
+                                new AlertDialog.Builder(this)
+                                    .setTitle(concluido?
+                                        "Simulação concluída":"Simulação incompleta")
+                                    .setMessage(concluido?
+                                        "Confira os totais exibidos. A base comercial real " +
+                                        "ainda está bloqueada; não realizar vendas.":
+                                        "Confira a mensagem de validação. A cópia original " +
+                                        "e a recuperação protegida permanecem preservadas.")
+                                    .setPositiveButton("OK",null).show();
+                            });
+                        },"TechCell-R70-Preview").start();
+                    })
+                    .setNegativeButton("Cancelar",null).show();
+            });
+
             root.addView(aviso);
             setContentView(scroll);
             return;
