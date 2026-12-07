@@ -164,12 +164,12 @@ public final class TechCellFirebaseRecovery {
                         .orderBy(FieldPath.documentId()).limit(PAGE);
                     if(!cursor.isEmpty()) q=q.startAfter(cursor);
                     QuerySnapshot pagina=Tasks.await(q.get(Source.SERVER),TIMEOUT,TimeUnit.SECONDS);
-                    List<QueryDocumentSnapshot> documentos=pagina.getDocuments();
+                    List<DocumentSnapshot> documentos=pagina.getDocuments();
                     int recebidos=documentos.size();
                     String ultimo=cursor;
                     sql.beginTransaction();
                     try {
-                        for(QueryDocumentSnapshot item: documentos) {
+                        for(DocumentSnapshot item: documentos) {
                             ContentValues v=new ContentValues();
                             v.put("colecao",colecao);
                             v.put("doc_id",item.getId());
