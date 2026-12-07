@@ -40,10 +40,10 @@ public final class TechCellAccess {
     private TechCellAccess() {}
 
     public static boolean controleAtivo(Context context) {
-        if (TechCellDeveloperTestMode.ativo(context)) return true;
-        GestaoDbHelper db = new GestaoDbHelper(context.getApplicationContext());
-        try { return db.getSyncContext().cloudAtiva; }
-        finally { db.close(); }
+        // R63 RECUPERACAO: a autenticacao e obrigatoria mesmo quando a opcao
+        // de sincronizacao Firebase foi desativada no banco local.
+        // NUNCA confundir "nuvem desativada" com "acesso Master autorizado".
+        return true;
     }
 
     public static Sessao sessao(Context context) {
@@ -58,16 +58,9 @@ public final class TechCellAccess {
         try { ctx = db.getSyncContext(); }
         finally { db.close(); }
 
-        if (!ctx.cloudAtiva) {
-            s.valida = true;
-            s.ativo = true;
-            s.proprietario = true;
-            s.nome = "Desenvolvimento";
-            s.perfil = Perfil.MASTER;
-            s.empresaUuid = ctx.empresaUuid == null ? "" : ctx.empresaUuid;
-            s.permissoes = TechCellPermissions.padrao("MASTER");
-            return s;
-        }
+        // R63: sem login Firebase e sem permissao previamente validada,
+        // nenhuma sessao pode ser considerada Master, mesmo offline.
+        // O cache autenticado continua disponivel para uso offline depois do login.
 
         FirebaseUser atual;
         try { atual = TechCellCloudSync.auth(app).getCurrentUser(); }
