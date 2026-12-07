@@ -239,15 +239,11 @@ public final class TechCellAccess {
      */
     private static boolean recuperarMasterOriginalVerificado(
             Context app, FirebaseUser user, GestaoDbHelper db, GestaoDbHelper.SyncContext atual) throws Exception {
-        QuerySnapshot empresas = Tasks.await(
-                TechCellCloudSync.firestore(app).collection(ROOT)
-                        .whereEqualTo("owner_uid", user.getUid()).limit(2).get(Source.SERVER),
-                READ_TIMEOUT_SECONDS, TimeUnit.SECONDS);
-        if (empresas == null || empresas.isEmpty()) return false;
-        if (empresas.size() != 1) throw new IllegalStateException(
-                "Esta conta é proprietária de mais de uma empresa. A recuperação automática foi bloqueada.");
-
-        DocumentSnapshot empresa = empresas.getDocuments().get(0);
+        // R65: uma consulta de LISTA em techcell_empresas pode ser negada pelas
+        // regras atuais, mesmo que uma leitura direta da empresa seja autorizada.
+        // Nao alterar regras nem tentar acesso a empresas de outros usuarios.
+        DocumentSnapshot empresa = localizarEmpresaDoProprietario(app, user, atual);
+        if (empresa == null) return false;
         String idDispositivo = texto(atual.dispositivoUuid);
         if (idDispositivo.isEmpty()) throw new IllegalStateException(
                 "O identificador original deste celular não está disponível. Não é seguro recuperar o Master automaticamente.");
@@ -295,6 +291,55 @@ public final class TechCellAccess {
             banco.setTransactionSuccessful();
         } finally { banco.endTransaction(); }
         return true;
+    }
+
+    /**
+     * R65: localizar a empresa existente por leitura direta, sem enumerar empresas.
+     * Ordem: UUID guardado neste celular; indice privado do UID; consulta legada.
+     * Nenhum destes passos cria empresa, altera dados nem concede acesso.
+     */
+    private static DocumentSnapshot localizarEmpresaDoProprietario(
+            Context app, FirebaseUser user, GestaoDbHelper.SyncContext ctx) throws Exception {
+        String uid = user.getUid();
+        String idLocal = texto(ctx.empresaUuid);
+        if (!idLocal.isEmpty()) {
+            try {
+                DocumentSnapshot doc = Tasks.await(
+                        TechCellCloudSync.firestore(app).collection(ROOT)
+                                .document(idLocal).get(Source.SERVER),
+                        READ_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+                if (doc.exists() && uid.equals(texto(doc.get("owner_uid")))) return doc;
+            } catch (Exception ignored) {
+                // UUID local pode estar antigo; tentar o indice privado da conta.
+            }
+        }
+
+        try {
+            TechCellUserCompanyIndex.Vinculo indice = TechCellUserCompanyIndex.descobrir(app, user);
+            if (indice != null && indice.empresaUuid != null &&
+                    !indice.empresaUuid.trim().isEmpty()) {
+                String idIndice = indice.empresaUuid.trim();
+                DocumentSnapshot doc = Tasks.await(
+                        TechCellCloudSync.firestore(app).collection(ROOT)
+                                .document(idIndice).get(Source.SERVER),
+                        READ_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+                if (doc.exists() && uid.equals(texto(doc.get("owner_uid")))) return doc;
+            }
+        } catch (Exception ignored) {
+            // As regras antigas podem negar o indice. Nao liberar acesso por ele.
+        }
+
+        // Ultimo recurso: consulta por owner_uid. So funcionara se as regras
+        // publicadas permitirem listar documentos do proprio proprietario.
+        QuerySnapshot empresas = Tasks.await(
+                TechCellCloudSync.firestore(app).collection(ROOT)
+                        .whereEqualTo("owner_uid", uid).limit(2).get(Source.SERVER),
+                READ_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        if (empresas == null || empresas.isEmpty()) return null;
+        if (empresas.size() != 1) throw new IllegalStateException(
+                "Esta conta possui mais de uma empresa. Recuperacao automatica bloqueada.");
+        DocumentSnapshot doc = empresas.getDocuments().get(0);
+        return uid.equals(texto(doc.get("owner_uid"))) ? doc : null;
     }
 
     private static boolean descobrirEmpresaProprietario(Context app, FirebaseUser user, GestaoDbHelper db) throws Exception {
