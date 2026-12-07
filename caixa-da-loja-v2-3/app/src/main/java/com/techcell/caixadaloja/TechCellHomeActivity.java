@@ -3,6 +3,11 @@ package com.techcell.caixadaloja;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.net.Uri;
+import android.widget.Toast;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.OutputStream;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.ViewGroup;
@@ -18,6 +23,8 @@ public class TechCellHomeActivity extends Activity {
     private boolean checandoDeveloper;
     private static final int REQ_LOGIN=701;
     private static final int REQ_DEVELOPER=702;
+    private static final int REQ_EXPORTAR_BACKUP=709;
+    private boolean auditoriaRodando;
     private int dp(int v){return TechCellUi.dp(this,v);}
     private TextView text(String v,int s,boolean b){TextView t=new TextView(this);t.setText(v);t.setTextSize(s);t.setTextColor(TechCellUi.TEXT);if(b)t.setTypeface(null,android.graphics.Typeface.BOLD);return t;}
     private LinearLayout modulo(String icon,String titulo,String detalhe,boolean destaque){
@@ -38,6 +45,9 @@ public class TechCellHomeActivity extends Activity {
     @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
         super.onActivityResult(requestCode,resultCode,data);
         if(requestCode==REQ_LOGIN||requestCode==REQ_DEVELOPER){abrindoLogin=false;abrirOuRenderizar();}
+        if(requestCode==REQ_EXPORTAR_BACKUP && resultCode==RESULT_OK && data!=null && data.getData()!=null){
+            exportarBackupEscolhido(data.getData());
+        }
     }
 
     private boolean modoTeste(){
@@ -65,6 +75,63 @@ public class TechCellHomeActivity extends Activity {
         abrindoLogin=false;render();
         verificarDesenvolvedor();
         if(TechCellAccess.controleAtivo(this)&&TechCellAccess.podeAdministrar(this))verificarAprovacoes();
+    }
+
+    private void solicitarExportacaoBackup(){
+        if(!TechCellMasterRecovery.emSeguranca(this) ||
+           !TechCellAccess.temSessaoValida(this)) {
+            new AlertDialog.Builder(this).setTitle("Acesso nao autorizado")
+                .setMessage("Entre com a conta Master antes de exportar o banco.")
+                .setPositiveButton("OK",null).show();
+            return;
+        }
+        String origem = getSharedPreferences("techcell_master_recovery_r66",MODE_PRIVATE)
+                .getString("backup","");
+        if(origem.isEmpty() || !new File(origem).isFile()){
+            new AlertDialog.Builder(this).setTitle("Backup nao encontrado")
+                .setMessage("O arquivo interno da recuperacao nao esta disponivel.")
+                .setPositiveButton("OK",null).show();
+            return;
+        }
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/octet-stream");
+        intent.putExtra(Intent.EXTRA_TITLE,
+                "TECHCELL_MASTER_BACKUP_ANTES_DA_RECUPERACAO.db");
+        startActivityForResult(intent,REQ_EXPORTAR_BACKUP);
+    }
+
+    private void exportarBackupEscolhido(Uri destino){
+        String origem = getSharedPreferences("techcell_master_recovery_r66",MODE_PRIVATE)
+                .getString("backup","");
+        File backup = new File(origem);
+        if(origem.isEmpty() || !backup.isFile()) {
+            new AlertDialog.Builder(this).setTitle("Backup ausente")
+                .setMessage("O arquivo original nao foi encontrado. Nenhum dado foi alterado.")
+                .setPositiveButton("OK",null).show();
+            return;
+        }
+        new Thread(()->{
+            String erro = null;
+            try(FileInputStream in=new FileInputStream(backup);
+                OutputStream out=getContentResolver().openOutputStream(destino,"w")){
+                if(out==null)throw new IllegalStateException("Destino nao gravavel.");
+                byte[] buf=new byte[65536];int n;
+                while((n=in.read(buf))!=-1)out.write(buf,0,n);
+                out.flush();
+            }catch(Exception e){erro=e.getMessage();}
+            final String erroFinal=erro;
+            runOnUiThread(()->{
+                if(isFinishing())return;
+                new AlertDialog.Builder(this).setTitle(erroFinal==null?
+                        "Copia exportada":"Falha ao exportar")
+                    .setMessage(erroFinal==null?
+                        "A copia de seguranca foi salva no local escolhido. " +
+                        "Mantenha o arquivo original guardado. Nenhum dado do caixa foi alterado." :
+                        erroFinal)
+                    .setPositiveButton("OK",null).show();
+            });
+        },"TechCell-R67-ExportacaoBackup").start();
     }
 
     private void verificarDesenvolvedor(){
@@ -124,6 +191,54 @@ public class TechCellHomeActivity extends Activity {
                     "É necessário comparar o banco local com a nuvem antes de liberar a operação.",
                     13,false);
             informacao.setPadding(0,dp(12),0,0);aviso.addView(informacao);
+
+            Button conferir = new Button(this);
+            conferir.setAllCaps(false);
+            conferir.setText("Conferir dados locais e Firebase (somente leitura)");
+            TechCellUi.stylePrimary(this,conferir);
+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(58));
+            bp.setMargins(0, dp(16), 0, 0);
+            aviso.addView(conferir,bp);
+
+            Button exportar = new Button(this);
+            exportar.setAllCaps(false);
+            exportar.setText("Salvar copia do banco anterior no celular");
+            TechCellUi.styleSecondary(this,exportar);
+            LinearLayout.LayoutParams ep = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(56));
+            ep.setMargins(0,dp(8),0,0);
+            aviso.addView(exportar,ep);
+
+            TextView relatorio = text("Ainda nao foi feita a comparacao.\n" +
+                "A verificacao nao vai alterar nem sincronizar registros.", 12, false);
+            relatorio.setTextIsSelectable(true);
+            relatorio.setPadding(0,dp(18),0,dp(8));
+            aviso.addView(relatorio);
+            conferir.setOnClickListener(v->{
+                if(auditoriaRodando)return;
+                auditoriaRodando=true;
+                conferir.setEnabled(false);
+                relatorio.setText("Conferindo somente leitura. Nenhuma gravacao sera realizada.");
+                new Thread(()->{
+                    String resultado;
+                    try{
+                        resultado=TechCellRecoveryAudit.conferir(getApplicationContext());
+                    }catch(Throwable e){
+                        resultado="Erro na auditoria: "+(e.getMessage()==null?
+                            e.getClass().getSimpleName():e.getMessage());
+                    }
+                    final String textoFinal=resultado;
+                    runOnUiThread(()->{
+                        auditoriaRodando=false;
+                        if(isFinishing())return;
+                        conferir.setEnabled(true);
+                        relatorio.setText(textoFinal);
+                    });
+                },"TechCell-R67-AuditoriaLeitura").start();
+            });
+            exportar.setOnClickListener(v->solicitarExportacaoBackup());
+
             root.addView(aviso);
             setContentView(scroll);
             return;
