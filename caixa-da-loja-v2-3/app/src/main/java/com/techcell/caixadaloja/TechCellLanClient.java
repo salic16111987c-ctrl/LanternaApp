@@ -22,24 +22,24 @@ import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 
 public final class TechCellLanClient {
-    public static final int DISCOVERY_PORT = 8766;
-    private static final String DISCOVER = "TECHCELL_DISCOVER_V1";
-    private static final String MASTER = "TECHCELL_MASTER_V1";
-    private static final String PING = "TECHCELL_PING_V1";
-    private static final String PONG = "TECHCELL_PONG_V1";
-    private static final String SNAPSHOT = "TECHCELL_SNAPSHOT_V1";
-    private static final String SNAPSHOT_OK = "TECHCELL_SNAPSHOT_OK_V1";
-    private static final String SALE = "TECHCELL_SALE_V1";
-    private static final String SALE_OK = "TECHCELL_SALE_OK_V1";
-    private static final String PRODUCT_DELTA = "TECHCELL_PRODUCT_DELTA_V1";
-    private static final String PRODUCT_DELTA_OK = "TECHCELL_PRODUCT_DELTA_OK_V1";
-    private static final String SALE_DELTA = "TECHCELL_SALE_DELTA_V1";
-    private static final String SALE_DELTA_OK = "TECHCELL_SALE_DELTA_OK_V1";
-    private static final String ERROR = "TECHCELL_ERROR_V1";
+    public static final int DISCOVERY_PORT = 28766;
+    private static final String DISCOVER = "TECHCELL_LABINT_DISCOVER_V1";
+    private static final String MASTER = "TECHCELL_LABINT_MASTER_V1";
+    private static final String PING = "TECHCELL_LABINT_PING_V1";
+    private static final String PONG = "TECHCELL_LABINT_PONG_V1";
+    private static final String SNAPSHOT = "TECHCELL_LABINT_SNAPSHOT_V1";
+    private static final String SNAPSHOT_OK = "TECHCELL_LABINT_SNAPSHOT_OK_V1";
+    private static final String SALE = "TECHCELL_LABINT_SALE_V1";
+    private static final String SALE_OK = "TECHCELL_LABINT_SALE_OK_V1";
+    private static final String PRODUCT_DELTA = "TECHCELL_LABINT_PRODUCT_DELTA_V1";
+    private static final String PRODUCT_DELTA_OK = "TECHCELL_LABINT_PRODUCT_DELTA_OK_V1";
+    private static final String SALE_DELTA = "TECHCELL_LABINT_SALE_DELTA_V1";
+    private static final String SALE_DELTA_OK = "TECHCELL_LABINT_SALE_DELTA_OK_V1";
+    private static final String ERROR = "TECHCELL_LABINT_ERROR_V1";
 
     public static class MasterInfo {
         public String host = "";
-        public int port = 8765;
+        public int port = 28765;
         public String nome = "";
         public String empresaUuid = "";
         public String filialUuid = "";
@@ -352,9 +352,9 @@ public final class TechCellLanClient {
     private static int parsePort(String s) {
         try {
             int p = Integer.parseInt(s);
-            return p > 0 && p <= 65535 ? p : 8765;
+            return p > 0 && p <= 65535 ? p : 28765;
         } catch (Throwable e) {
-            return 8765;
+            return 28765;
         }
     }
 
