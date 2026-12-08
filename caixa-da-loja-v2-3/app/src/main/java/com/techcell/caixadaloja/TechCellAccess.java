@@ -58,6 +58,16 @@ public final class TechCellAccess {
         try { ctx = db.getSyncContext(); }
         finally { db.close(); }
 
+        // R71: perfis exclusivamente simulados no pacote de laboratório.
+        if ("com.techcell.techcellacs.integracao.lab".equals(app.getPackageName())) {
+            s.valida = true; s.ativo = true;
+            s.perfil = !ctx.configurado || "MASTER".equalsIgnoreCase(ctx.papelDispositivo) ? Perfil.MASTER : Perfil.CAIXA;
+            s.nome = "USUÁRIO FICTÍCIO"; s.uid = "lab-r71";
+            s.empresaUuid = ctx.empresaUuid;
+            s.proprietario = s.perfil == Perfil.MASTER;
+            s.permissoes = TechCellPermissions.padrao(s.perfil.name());
+            return s;
+        }
         // R63: sem login Firebase e sem permissao previamente validada,
         // nenhuma sessao pode ser considerada Master, mesmo offline.
         // O cache autenticado continua disponivel para uso offline depois do login.
