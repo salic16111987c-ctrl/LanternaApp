@@ -325,7 +325,7 @@ public class GestaoDbHelper extends SQLiteOpenHelper {
         public String nomeDispositivo = "Este aparelho";
         public String masterTipo = "NAO_CONFIGURADO";
         public String masterHost = "";
-        public int masterPort = 8765;
+        public int masterPort = 28765;
         public String masterDeviceUuid = "";
         public String masterName = "";
         public long masterLastSeen;
@@ -845,7 +845,7 @@ public class GestaoDbHelper extends SQLiteOpenHelper {
                 "nome_dispositivo TEXT NOT NULL DEFAULT 'Este aparelho'," +
                 "master_tipo TEXT NOT NULL DEFAULT 'NAO_CONFIGURADO'," +
                 "master_host TEXT NOT NULL DEFAULT ''," +
-                "master_port INTEGER NOT NULL DEFAULT 8765," +
+                "master_port INTEGER NOT NULL DEFAULT 28765," +
                 "master_device_uuid TEXT NOT NULL DEFAULT ''," +
                 "master_name TEXT NOT NULL DEFAULT ''," +
                 "master_last_seen INTEGER NOT NULL DEFAULT 0," +
@@ -941,7 +941,7 @@ public class GestaoDbHelper extends SQLiteOpenHelper {
         v.put("nome_dispositivo", "Este aparelho");
         v.put("master_tipo", "NAO_CONFIGURADO");
         v.put("master_host", "");
-        v.put("master_port", 8765);
+        v.put("master_port", 28765);
         v.put("master_device_uuid", "");
         v.put("master_name", "");
         v.put("master_last_seen", 0);
@@ -1039,7 +1039,7 @@ public class GestaoDbHelper extends SQLiteOpenHelper {
     private void migrarParaV13(SQLiteDatabase db) {
         criarSyncBase(db);
         adicionarColunaSeAusente(db, "sync_context", "master_host", "TEXT NOT NULL DEFAULT ''");
-        adicionarColunaSeAusente(db, "sync_context", "master_port", "INTEGER NOT NULL DEFAULT 8765");
+        adicionarColunaSeAusente(db, "sync_context", "master_port", "INTEGER NOT NULL DEFAULT 28765");
         adicionarColunaSeAusente(db, "sync_context", "configurado", "INTEGER NOT NULL DEFAULT 0");
     }
 
@@ -1160,7 +1160,7 @@ public class GestaoDbHelper extends SQLiteOpenHelper {
             throw new IllegalArgumentException("Selecione a função deste dispositivo.");
         }
 
-        int porta = masterPort <= 0 || masterPort > 65535 ? 8765 : masterPort;
+        int porta = masterPort <= 0 || masterPort > 65535 ? 28765 : masterPort;
         String host = masterHost == null ? "" : masterHost.trim();
 
         SQLiteDatabase db = getWritableDatabase();
@@ -1224,7 +1224,7 @@ public class GestaoDbHelper extends SQLiteOpenHelper {
         v.put("filial_uuid", filialNova);
         v.put("master_tipo", "ANDROID");
         v.put("master_host", host.trim());
-        v.put("master_port", port > 0 && port <= 65535 ? port : 8765);
+        v.put("master_port", port > 0 && port <= 65535 ? port : 28765);
         v.put("master_device_uuid", masterDeviceUuid.trim());
         v.put("master_name", masterName == null ? "" : masterName.trim());
         v.put("master_last_seen", System.currentTimeMillis());
