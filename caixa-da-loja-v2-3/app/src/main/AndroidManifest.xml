@@ -12,15 +12,15 @@
 
     <application
         android:name="com.techcell.caixadaloja.TechCellApp"
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:icon="@drawable/ic_launcher"
-        android:label="Tech Cell PDV TESTE"
+        android:label="Tech Cell LAB Integrado R71"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:usesCleartextTraffic="false">
 
         <activity
-            android:name="com.techcell.caixadaloja.TechCellHomeActivity"
+            android:name="com.techcell.caixadaloja.TechCellIntegrationHomeActivity"
             android:exported="true"
             android:screenOrientation="portrait">
             <intent-filter>
@@ -29,6 +29,8 @@
             </intent-filter>
         </activity>
 
+        <activity android:name="com.techcell.caixadaloja.TechCellHomeActivity" android:exported="false" android:screenOrientation="portrait" />
+        <activity android:name="com.techcell.caixadaloja.TechCellLabIntegrationActivity" android:exported="false" android:screenOrientation="portrait" />
         <activity android:name="com.techcell.caixadaloja.TechCellCloudFirstLoginActivity" android:exported="false" android:screenOrientation="portrait" />
         <activity android:name="com.techcell.caixadaloja.TechCellDeviceApprovalsActivity" android:exported="false" android:screenOrientation="portrait" />
         <activity android:name="com.techcell.caixadaloja.TechCellDeveloperActivity" android:exported="false" android:screenOrientation="portrait" />
