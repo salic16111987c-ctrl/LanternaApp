@@ -169,8 +169,8 @@ public class ConfiguracaoDispositivoActivity extends Activity {
 
         TextView p=text("Porta local",12,true);p.setTextColor(TechCellUi.MUTED);
         p.setPadding(0,dp(10),0,dp(5));blocoMasterRemoto.addView(p);
-        masterPort=input("8765");masterPort.setInputType(InputType.TYPE_CLASS_NUMBER);
-        masterPort.setText(String.valueOf(atual.masterPort>0?atual.masterPort:8765));
+        masterPort=input("28765");masterPort.setInputType(InputType.TYPE_CLASS_NUMBER);
+        masterPort.setText(String.valueOf(atual.masterPort>0?atual.masterPort:28765));
         blocoMasterRemoto.addView(masterPort,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,dp(50)));
 
         TextView pc=text("Código de pareamento do Master",12,true);pc.setTextColor(TechCellUi.MUTED);
@@ -379,9 +379,9 @@ public class ConfiguracaoDispositivoActivity extends Activity {
     private int portaDigitada(){
         try{
             String p=masterPort==null?"":masterPort.getText().toString().trim();
-            int v=p.isEmpty()?8765:Integer.parseInt(p);
-            return v>0&&v<=65535?v:8765;
-        }catch(Throwable e){return 8765;}
+            int v=p.isEmpty()?28765:Integer.parseInt(p);
+            return v>0&&v<=65535?v:28765;
+        }catch(Throwable e){return 28765;}
     }
 
     private boolean salvar(boolean fechar){
