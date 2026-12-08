@@ -114,7 +114,7 @@ public class GestaoActivity extends Activity {
         GestaoDbHelper db=new GestaoDbHelper(this);GestaoDbHelper.ResumoVendas hoje=db.resumoHoje();
         ScrollView scroll=new ScrollView(this);scroll.setBackgroundColor(TechCellUi.BG);LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(16),dp(18),dp(16),dp(30));scroll.addView(root);
         Button back=new Button(this);back.setText("←  Voltar");TechCellUi.styleSecondary(this,back);back.setOnClickListener(v->finish());root.addView(back,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,dp(48)));
-        TextView title=text("Gestão Tech Cell",27,true);title.setPadding(0,dp(16),0,0);root.addView(title);
+        TextView title=text("Gestão Tech Cell • TESTE R71",27,true);title.setPadding(0,dp(16),0,0);root.addView(title);
         TextView sub=text("Perfil: "+TechCellAccess.perfilExibicao(sessao.perfil)+(sessao.nome==null||sessao.nome.isEmpty()?"":" • "+sessao.nome),13,false);sub.setTextColor(TechCellUi.MUTED);root.addView(sub);
 
         if(TechCellAccess.podeResumoDia(this)){
@@ -149,8 +149,8 @@ public class GestaoActivity extends Activity {
             Button fiscal=moduleButton("⚙  Fiscal");fiscal.setOnClickListener(v->startActivity(new Intent(this,ConfiguracoesFiscaisActivity.class)));
             Button rede=moduleButton("📡  Dispositivo / Rede");rede.setOnClickListener(v->startActivity(new Intent(this,ConfiguracaoDispositivoActivity.class)));addModuleRow(root,fiscal,rede);
             Button prep=moduleButton("✅  Homologação");prep.setOnClickListener(v->startActivity(new Intent(this,PreparacaoFiscalActivity.class)));
-            Button smb=moduleButton("🗃️  Importação SMB");smb.setOnClickListener(v->startActivity(new Intent(this,ImportacaoSmbActivity.class)));addModuleRow(root,prep,smb);
-            Button backup=moduleButton("💾  Backup / Restaurar");backup.setOnClickListener(v->startActivity(new Intent(this,BackupRestoreActivity.class)));addFull(root,backup);
+            Button smb=moduleButton("🗃️  Importação SMB");smb.setOnClickListener(v->startActivity(new Intent(this,ImportacaoSmbActivity.class)));addFull(root,prep);
+            Button backup=moduleButton("💾  Backup / Restaurar");backup.setOnClickListener(v->startActivity(new Intent(this,BackupRestoreActivity.class)));/* R71: não disponibilizar importação/restauração comercial. */
             Button saneamento=moduleButton("⚠  Revisar valores suspeitos");TechCellUi.stylePrimary(this,saneamento,TechCellUi.ORANGE);saneamento.setOnClickListener(v->startActivity(new Intent(this,SaneamentoValoresActivity.class)));addFull(root,saneamento);
             Button usuarios=moduleButton("👥  Usuários / Acessos");TechCellUi.stylePrimary(this,usuarios,TechCellUi.BLUE);usuarios.setOnClickListener(v->startActivity(new Intent(this,TechCellUsuariosActivity.class)));addFull(root,usuarios);
         }
