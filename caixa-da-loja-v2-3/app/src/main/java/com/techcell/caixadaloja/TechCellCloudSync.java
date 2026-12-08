@@ -78,17 +78,7 @@ public final class TechCellCloudSync {
     private TechCellCloudSync() {}
 
     public static synchronized FirebaseApp app(Context context) {
-        try {
-            return FirebaseApp.getInstance(APP_NAME);
-        } catch (IllegalStateException ignored) {
-            FirebaseOptions options = new FirebaseOptions.Builder()
-                    .setProjectId(PROJECT_ID)
-                    .setApiKey(API_KEY)
-                    .setApplicationId(APPLICATION_ID)
-                    .setStorageBucket(STORAGE_BUCKET)
-                    .build();
-            return FirebaseApp.initializeApp(context.getApplicationContext(), options, APP_NAME);
-        }
+        throw new IllegalStateException("Firebase bloqueado nesta compilação experimental isolada.");
     }
 
     public static FirebaseAuth auth(Context context) {
