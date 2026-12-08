@@ -7,11 +7,11 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.techcell.techcellacs.gestao.pdvpreview"
+        applicationId = "com.techcell.techcellacs.integracao.lab"
         minSdk = 24
         targetSdk = 35
-        versionCode = 501
-        versionName = "3.0.0-alpha42-r69-quota-protegida"
+        versionCode = 503
+        versionName = "3.0.0-r71-integracao-isolada"
     }
 
     buildTypes {
