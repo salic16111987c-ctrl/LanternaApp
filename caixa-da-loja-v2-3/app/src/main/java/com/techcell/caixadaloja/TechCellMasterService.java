@@ -24,19 +24,19 @@ import java.nio.charset.StandardCharsets;
 public class TechCellMasterService extends Service {
     private static final String CHANNEL_ID = "techcell_master_local";
     private static final int NOTIFICATION_ID = 3201;
-    private static final String DISCOVER = "TECHCELL_DISCOVER_V1";
-    private static final String MASTER = "TECHCELL_MASTER_V1";
-    private static final String PING = "TECHCELL_PING_V1";
-    private static final String PONG = "TECHCELL_PONG_V1";
-    private static final String SNAPSHOT = "TECHCELL_SNAPSHOT_V1";
-    private static final String SNAPSHOT_OK = "TECHCELL_SNAPSHOT_OK_V1";
-    private static final String SALE = "TECHCELL_SALE_V1";
-    private static final String SALE_OK = "TECHCELL_SALE_OK_V1";
-    private static final String PRODUCT_DELTA = "TECHCELL_PRODUCT_DELTA_V1";
-    private static final String PRODUCT_DELTA_OK = "TECHCELL_PRODUCT_DELTA_OK_V1";
-    private static final String SALE_DELTA = "TECHCELL_SALE_DELTA_V1";
-    private static final String SALE_DELTA_OK = "TECHCELL_SALE_DELTA_OK_V1";
-    private static final String ERROR = "TECHCELL_ERROR_V1";
+    private static final String DISCOVER = "TECHCELL_LABINT_DISCOVER_V1";
+    private static final String MASTER = "TECHCELL_LABINT_MASTER_V1";
+    private static final String PING = "TECHCELL_LABINT_PING_V1";
+    private static final String PONG = "TECHCELL_LABINT_PONG_V1";
+    private static final String SNAPSHOT = "TECHCELL_LABINT_SNAPSHOT_V1";
+    private static final String SNAPSHOT_OK = "TECHCELL_LABINT_SNAPSHOT_OK_V1";
+    private static final String SALE = "TECHCELL_LABINT_SALE_V1";
+    private static final String SALE_OK = "TECHCELL_LABINT_SALE_OK_V1";
+    private static final String PRODUCT_DELTA = "TECHCELL_LABINT_PRODUCT_DELTA_V1";
+    private static final String PRODUCT_DELTA_OK = "TECHCELL_LABINT_PRODUCT_DELTA_OK_V1";
+    private static final String SALE_DELTA = "TECHCELL_LABINT_SALE_DELTA_V1";
+    private static final String SALE_DELTA_OK = "TECHCELL_LABINT_SALE_DELTA_OK_V1";
+    private static final String ERROR = "TECHCELL_LABINT_ERROR_V1";
 
     private volatile boolean ativo;
     private DatagramSocket udp;
@@ -64,7 +64,7 @@ public class TechCellMasterService extends Service {
         }
         manterCpuAtiva();
         ativo = true;
-        int porta = ctx.masterPort > 0 ? ctx.masterPort : 8765;
+        int porta = ctx.masterPort > 0 ? ctx.masterPort : 28765;
         atualizarNotificacao("Master ativo na rede local • porta " + porta);
 
         new Thread(this::loopUdp, "TechCell-Master-UDP").start();
@@ -94,7 +94,7 @@ public class TechCellMasterService extends Service {
                             seguro(ctx.empresaUuid) + "|" +
                             seguro(ctx.filialUuid) + "|" +
                             seguro(ctx.dispositivoUuid) + "|" +
-                            (ctx.masterPort > 0 ? ctx.masterPort : 8765);
+                            (ctx.masterPort > 0 ? ctx.masterPort : 28765);
                     byte[] out = resposta.getBytes(StandardCharsets.UTF_8);
                     udp.send(new DatagramPacket(out, out.length, p.getAddress(), p.getPort()));
                 } catch (SocketTimeoutException ignored) {
@@ -181,7 +181,7 @@ public class TechCellMasterService extends Service {
                 seguro(ctx.empresaUuid) + "|" +
                 seguro(ctx.filialUuid) + "|" +
                 seguro(ctx.dispositivoUuid) + "|" +
-                (ctx.masterPort > 0 ? ctx.masterPort : 8765);
+                (ctx.masterPort > 0 ? ctx.masterPort : 28765);
         w.write(resposta);
         w.newLine();
         w.flush();
