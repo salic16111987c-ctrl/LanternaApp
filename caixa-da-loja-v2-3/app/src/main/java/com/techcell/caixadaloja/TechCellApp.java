@@ -10,6 +10,7 @@ import android.app.Application;
 public class TechCellApp extends Application {
     @Override public void onCreate() {
         super.onCreate();
+        TechCellOwnRelay.init(this);
         try {
             TechCellCloudSync.app(this);
         } catch (Throwable ignored) {
