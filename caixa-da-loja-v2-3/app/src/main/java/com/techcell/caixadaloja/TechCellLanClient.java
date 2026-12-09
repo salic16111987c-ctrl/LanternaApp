@@ -113,7 +113,7 @@ public final class TechCellLanClient {
     public static MasterInfo testarConexao(String host, int port, String dispositivoUuid) throws Exception {
         Socket socket = new Socket();
         try {
-            socket.connect(new java.net.InetSocketAddress(host, port), 2000);
+            TechCellVpnTransport.connect(socket, host, port, 2000);
             socket.setSoTimeout(3500);
 
             BufferedWriter w = writer(socket);
@@ -145,7 +145,7 @@ public final class TechCellLanClient {
     public static SnapshotDownload baixarSnapshot(String host, int port, String dispositivoUuid, String codigoPareamento) throws Exception {
         Socket socket = new Socket();
         try {
-            socket.connect(new java.net.InetSocketAddress(host, port), 2500);
+            TechCellVpnTransport.connect(socket, host, port, 2500);
             socket.setSoTimeout(30000);
 
             BufferedWriter w = writer(socket);
@@ -181,7 +181,7 @@ public final class TechCellLanClient {
                                       String authToken, String codigoPareamento, String vendaJson) throws Exception {
         Socket socket = new Socket();
         try {
-            socket.connect(new java.net.InetSocketAddress(host, port), 2500);
+            TechCellVpnTransport.connect(socket, host, port, 2500);
             socket.setSoTimeout(30000);
 
             String credencial = authToken != null && !authToken.trim().isEmpty()
@@ -227,7 +227,7 @@ public final class TechCellLanClient {
 
         Socket socket = new Socket();
         try {
-            socket.connect(new java.net.InetSocketAddress(host, port), 2200);
+            TechCellVpnTransport.connect(socket, host, port, 2200);
             socket.setSoTimeout(15000);
 
             BufferedWriter w = writer(socket);
@@ -263,7 +263,7 @@ public final class TechCellLanClient {
 
         Socket socket = new Socket();
         try {
-            socket.connect(new java.net.InetSocketAddress(host, port), 2200);
+            TechCellVpnTransport.connect(socket, host, port, 2200);
             socket.setSoTimeout(15000);
 
             BufferedWriter w = writer(socket);
