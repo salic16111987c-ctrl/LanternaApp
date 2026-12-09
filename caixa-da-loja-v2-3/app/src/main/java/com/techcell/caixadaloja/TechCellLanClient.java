@@ -113,16 +113,8 @@ public final class TechCellLanClient {
     public static MasterInfo testarConexao(String host, int port, String dispositivoUuid) throws Exception {
         Socket socket = new Socket();
         try {
-            socket.connect(new java.net.InetSocketAddress(host, port), 2000);
-            socket.setSoTimeout(3500);
 
-            BufferedWriter w = writer(socket);
-            BufferedReader r = reader(socket);
-            w.write(PING + "|" + limpar(dispositivoUuid));
-            w.newLine();
-            w.flush();
-
-            String linha = r.readLine();
+            String linha = exchange(socket, host, port, 2000, 3500, PING + "|" + limpar(dispositivoUuid));
             if (linha == null || !linha.startsWith(PONG + "|")) {
                 throw new IllegalStateException("Resposta inválida do Master.");
             }
@@ -145,16 +137,8 @@ public final class TechCellLanClient {
     public static SnapshotDownload baixarSnapshot(String host, int port, String dispositivoUuid, String codigoPareamento) throws Exception {
         Socket socket = new Socket();
         try {
-            socket.connect(new java.net.InetSocketAddress(host, port), 2500);
-            socket.setSoTimeout(30000);
 
-            BufferedWriter w = writer(socket);
-            BufferedReader r = reader(socket);
-            w.write(SNAPSHOT + "|" + limpar(dispositivoUuid) + "|" + limpar(codigoPareamento));
-            w.newLine();
-            w.flush();
-
-            String linha = r.readLine();
+            String linha = exchange(socket, host, port, 2500, 30000, SNAPSHOT + "|" + limpar(dispositivoUuid) + "|" + limpar(codigoPareamento));
             if (linha == null) throw new IllegalStateException("O Master encerrou a conexão sem enviar dados.");
             if (linha.startsWith(ERROR + "|")) {
                 String erro = linha.substring((ERROR + "|").length());
@@ -181,8 +165,6 @@ public final class TechCellLanClient {
                                       String authToken, String codigoPareamento, String vendaJson) throws Exception {
         Socket socket = new Socket();
         try {
-            socket.connect(new java.net.InetSocketAddress(host, port), 2500);
-            socket.setSoTimeout(30000);
 
             String credencial = authToken != null && !authToken.trim().isEmpty()
                     ? "T:" + limpar(authToken)
@@ -191,13 +173,7 @@ public final class TechCellLanClient {
                 throw new SecurityException("Este Caixa ainda não está autorizado. Informe o código de pareamento do Master.");
             }
 
-            BufferedWriter w = writer(socket);
-            BufferedReader r = reader(socket);
-            w.write(SALE + "|" + limpar(dispositivoUuid) + "|" + credencial + "|" + compactar(vendaJson));
-            w.newLine();
-            w.flush();
-
-            String linha = r.readLine();
+            String linha = exchange(socket, host, port, 2500, 30000, SALE + "|" + limpar(dispositivoUuid) + "|" + credencial + "|" + compactar(vendaJson));
             if (linha == null) throw new IllegalStateException("O Master encerrou a conexão sem confirmar a venda.");
             if (linha.startsWith(ERROR + "|")) {
                 String erro = linha.substring((ERROR + "|").length());
@@ -227,16 +203,8 @@ public final class TechCellLanClient {
 
         Socket socket = new Socket();
         try {
-            socket.connect(new java.net.InetSocketAddress(host, port), 2200);
-            socket.setSoTimeout(15000);
 
-            BufferedWriter w = writer(socket);
-            BufferedReader r = reader(socket);
-            w.write(PRODUCT_DELTA + "|" + limpar(dispositivoUuid) + "|" + limpar(token) + "|" + Math.max(0, afterSeq));
-            w.newLine();
-            w.flush();
-
-            String linha = r.readLine();
+            String linha = exchange(socket, host, port, 2200, 15000, PRODUCT_DELTA + "|" + limpar(dispositivoUuid) + "|" + limpar(token) + "|" + Math.max(0, afterSeq));
             if (linha == null) throw new IllegalStateException("O Master encerrou a conexão sem enviar atualizações.");
             if (linha.startsWith(ERROR + "|")) {
                 String erro = linha.substring((ERROR + "|").length());
@@ -263,16 +231,8 @@ public final class TechCellLanClient {
 
         Socket socket = new Socket();
         try {
-            socket.connect(new java.net.InetSocketAddress(host, port), 2200);
-            socket.setSoTimeout(15000);
 
-            BufferedWriter w = writer(socket);
-            BufferedReader r = reader(socket);
-            w.write(SALE_DELTA + "|" + limpar(dispositivoUuid) + "|" + limpar(token) + "|" + Math.max(0, afterSeq));
-            w.newLine();
-            w.flush();
-
-            String linha = r.readLine();
+            String linha = exchange(socket, host, port, 2200, 15000, SALE_DELTA + "|" + limpar(dispositivoUuid) + "|" + limpar(token) + "|" + Math.max(0, afterSeq));
             if (linha == null) throw new IllegalStateException("O Master encerrou a conexão sem enviar vendas.");
             if (linha.startsWith(ERROR + "|")) {
                 String erro = linha.substring((ERROR + "|").length());
@@ -290,6 +250,16 @@ public final class TechCellLanClient {
         } finally {
             try { socket.close(); } catch (Throwable ignored) {}
         }
+    }
+
+    private static String exchange(Socket socket,String host,int port,int connectTimeout,int readTimeout,String command)throws Exception {
+        if(TechCellOwnRelay.clientActive())return TechCellOwnRelay.exchange(command,readTimeout);
+        socket.connect(new java.net.InetSocketAddress(host,port),connectTimeout);
+        socket.setSoTimeout(readTimeout);
+        BufferedWriter w=writer(socket);
+        BufferedReader r=reader(socket);
+        w.write(command);w.newLine();w.flush();
+        return r.readLine();
     }
 
     static String compactar(String texto) throws Exception {
