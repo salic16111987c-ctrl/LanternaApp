@@ -10,8 +10,8 @@ android {
         applicationId = "com.techcell.techcellacs.integracao.lab"
         minSdk = 24
         targetSdk = 35
-        versionCode = 503
-        versionName = "3.0.0-r71-integracao-isolada"
+        versionCode = 504
+        versionName = "3.0.0-r72-ponte-propria"
     }
 
     buildTypes {
