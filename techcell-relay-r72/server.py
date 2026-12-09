@@ -16,6 +16,7 @@ MAX_BODY = 2 * 1024 * 1024
 MAX_QUEUE = 32
 MAX_BYTES = 16 * 1024 * 1024
 TTL = 180
+DELIVERED_TTL = 15
 LEASE = 40
 ID = re.compile(r"[0-9a-f]{32}")
 BOX = re.compile(r"[A-Za-z0-9+/=]+")
@@ -27,7 +28,8 @@ caixa_token = os.environ.get("TECHCELL_CAIXA_TOKEN", "")
 
 def purge(now):
     for key in list(jobs):
-        if now - jobs[key]["created"] > TTL:
+        job = jobs[key]
+        if now - job["created"] > TTL or ("delivered" in job and now-job["delivered"] > DELIVERED_TTL):
             del jobs[key]
 
 class Handler(BaseHTTPRequestHandler):
@@ -50,7 +52,7 @@ class Handler(BaseHTTPRequestHandler):
                 "/take": master_token, "/finish": master_token}.get(self.path)
         if role is None:
             return self.reply(404, {"error":"not_found"})
-        if not hmac.compare_digest(self.headers.get("Authorization",""), "Bearer "+role):
+        if not hmac.compare_digest(self.headers.get("Authorization","").encode("utf-8"), ("Bearer "+role).encode("utf-8")):
             return self.reply(401, {"error":"unauthorized"})
         try:
             n = int(self.headers.get("Content-Length","0"))
@@ -59,7 +61,7 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(n))
             if not isinstance(data, dict):
                 raise ValueError("object")
-            key = data.get("id","")
+            key = "" if self.path == "/take" else data.get("id","")
             box = data.get("box","")
             if self.path != "/take" and (not isinstance(key,str) or not ID.fullmatch(key)):
                 raise ValueError("id")
@@ -103,6 +105,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not job:
                     status,out=404,{"error":"expired"}
                 elif "result" in job:
+                    job.setdefault("delivered", now)
                     status,out=200,{"state":"done","box":job["result"]}
                 else:
                     status,out=200,{"state":"pending"}
