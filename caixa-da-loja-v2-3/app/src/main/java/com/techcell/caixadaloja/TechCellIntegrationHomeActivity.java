@@ -75,17 +75,18 @@ public final class TechCellIntegrationHomeActivity extends Activity {
         dialog.setOnShowListener(x->dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             String addr=ip.getText().toString().trim();
             if(!TechCellVpnTransport.validAddress(addr)){ip.setError("IP Tailscale inválido");return;}
-            TechCellVpnTransport.configure(addr,true);dialog.dismiss();refreshStatus();
+            dialog.dismiss();
             new Thread(()->{
                 String result;
                 try{
+                    TechCellVpnTransport.beginProbe(addr);
                     TechCellLanClient.MasterInfo info=TechCellLanClient.testarConexao(c.masterHost,c.masterPort,c.dispositivoUuid);
                     if(!c.masterDeviceUuid.equals(info.dispositivoUuid)||!c.empresaUuid.equals(info.empresaUuid)||!c.filialUuid.equals(info.filialUuid)){
-                        TechCellVpnTransport.configure(addr,false);
-                        throw new IllegalStateException("Master diferente do pareamento original. Modo local restaurado.");
+                        throw new IllegalStateException("Master diferente do pareamento original. Configuração anterior preservada.");
                     }
+                    TechCellVpnTransport.configure(addr,true);
                     result="Master encontrado pela VPN. Confira a sincronização automática.";
-                }catch(Exception e){result="Teste VPN: "+e.getMessage();}
+                }catch(Exception e){result="Teste VPN: "+e.getMessage();}finally{TechCellVpnTransport.endProbe();}
                 final String message=result;
                 runOnUiThread(()->{if(!isFinishing()){refreshStatus();new android.app.AlertDialog.Builder(this)
                     .setTitle("Diagnóstico remoto").setMessage(message).setPositiveButton("OK",null).show();}});
@@ -98,8 +99,8 @@ public final class TechCellIntegrationHomeActivity extends Activity {
         try{
             GestaoDbHelper.SyncContext c=db.getSyncContext();
             status.setText("Perfil de teste: "+(c.configurado?c.papelDispositivo:"não configurado")+
-                "\\nTransporte: "+(TechCellVpnTransport.active()?"VPN "+TechCellVpnTransport.address():"rede local")+
-                "\\n"+TechCellSyncCoordinator.resumo(this));
+                "\nTransporte: "+(TechCellVpnTransport.active()?"VPN "+TechCellVpnTransport.address():"rede local")+
+                "\n"+TechCellSyncCoordinator.resumo(this));
         }finally{db.close();}
     }
     @Override public void onResume(){
