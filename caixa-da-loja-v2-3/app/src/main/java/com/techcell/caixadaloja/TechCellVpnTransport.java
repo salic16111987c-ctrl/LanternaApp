@@ -16,6 +16,9 @@ import java.net.Socket;
 /** R72: explicit test-only VPN route; original LAN route stays unchanged. */
 public final class TechCellVpnTransport {
     private static volatile Context app;
+    private static final ThreadLocal<String> PROBE=new ThreadLocal<>();
+    public static void beginProbe(String addr){PROBE.set(addr);}
+    public static void endProbe(){PROBE.remove();}
     private static final String PREF="techcell_r72_vpn";
     private TechCellVpnTransport(){}
     public static void init(Context c){app=c.getApplicationContext();}
@@ -51,11 +54,12 @@ public final class TechCellVpnTransport {
         return n;
     }
     public static void connect(Socket socket,String lanHost,int port,int timeout) throws IOException {
-        if(!active()){
+        String probe=PROBE.get();
+        if(probe==null&&!active()){
             socket.connect(new InetSocketAddress(lanHost,port),timeout);
             return;
         }
-        String remote=address();
+        String remote=probe==null?address():probe;
         if(!validAddress(remote))throw new IOException("IP VPN inválido.");
         InetAddress target=InetAddress.getByName(remote);
         Network n=vpnNetwork(target);
