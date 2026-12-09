@@ -14,7 +14,7 @@
         android:name="com.techcell.caixadaloja.TechCellApp"
         android:allowBackup="false"
         android:icon="@drawable/ic_launcher"
-        android:label="Tech Cell LAB Integrado R71"
+        android:label="Tech Cell LAB Integrado R72"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:usesCleartextTraffic="false">
