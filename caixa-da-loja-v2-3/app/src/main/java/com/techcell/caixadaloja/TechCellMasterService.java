@@ -69,6 +69,16 @@ public class TechCellMasterService extends Service {
 
         new Thread(this::loopUdp, "TechCell-Master-UDP").start();
         new Thread(() -> loopTcp(porta), "TechCell-Master-TCP").start();
+        new Thread(() -> loopRelay(porta), "TechCell-Master-Relay-R72").start();
+    }
+
+    private void loopRelay(int porta) {
+        while(ativo) {
+            try { TechCellOwnRelay.masterCycle(porta); }
+            catch(Exception ignored) {}
+            try { Thread.sleep(1000); }
+            catch(InterruptedException e){Thread.currentThread().interrupt();return;}
+        }
     }
 
     private void loopUdp() {
